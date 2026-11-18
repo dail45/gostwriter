@@ -1,0 +1,63 @@
+# Конфигурация библиотеки word_style и генераторов документов
+
+[general]
+# Вариант тире в стилях, списках, примечаниях, подписях таблиц и рисунков:
+# "em" (U+2014, "—") или "en" (U+2013, "–")
+dash = "em"
+# Тире для числовых диапазонов без единиц измерения (например, "1–14", "[1]–[4]")
+range_dash = "en"
+# Пресет по умолчанию: "vkr" или "gost_732_2017"
+default_preset = "vkr"
+
+[typography]
+font_body = "Times New Roman"
+size_body_pt = 14.0
+size_table_pt = 12.0
+size_footnote_pt = 12.0
+font_code = "Courier New"
+size_code_pt = 10.0
+size_inline_code_pt = 12.0
+line_spacing = 1.5
+first_line_cm = 1.25
+nested_list_cm = 1.75
+auto_hyphenation = true
+hyphenation_zone_dxa = 425
+consecutive_hyphen_limit = 3
+update_fields_on_open = true
+clean_quick_styles = true
+
+[presets.vkr]
+margin_top_mm = 25.0
+margin_bottom_mm = 15.0
+margin_left_mm = 25.0
+margin_right_mm = 10.0
+page_number_pos = "top_with_code"
+doc_code = "41287462.ДП26.101201109 81"
+h1_all_caps = true
+h1_align_center = true
+h1_first_line_cm = 0.0
+label_letter_spacing = true
+footnote_closing_paren = true
+appendix_title_all_caps = true
+table_header_bold = true
+code_shading_hex = "F7F7F7"
+code_borders = true
+
+[presets.gost_732_2017]
+margin_top_mm = 20.0
+margin_bottom_mm = 20.0
+margin_left_mm = 30.0
+# По тексту ГОСТ 7.32-2017 (п. 6.1.1, Приложение Г) правое поле = 15.0 мм.
+# По официальной Поправке ИУС № 12-2018 допускается 10.0 мм (можно переключить здесь).
+margin_right_mm = 15.0
+page_number_pos = "bottom_center"
+doc_code = ""
+h1_all_caps = false
+h1_align_center = false
+h1_first_line_cm = 1.25
+label_letter_spacing = false
+footnote_closing_paren = false
+appendix_title_all_caps = false
+table_header_bold = false
+code_shading_hex = ""
+code_borders = false

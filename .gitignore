@@ -1,0 +1,26 @@
+# Python & packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+*.egg
+.pytest_cache/
+.venv/
+venv/
+
+# Microsoft Word temp & lock files
+~$*
+~WRL*.tmp
+
+# Legacy root copies (moved cleanly into docs/sources/ and docs/output/)
+/Руководство_и_шаблон_ВКР.docx
+/Учебное_пособие_по_дипломному_проектированию_Дик_2018.doc
+
+# Editors & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

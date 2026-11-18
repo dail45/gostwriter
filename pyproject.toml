@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "word-style"
+version = "0.2.0"
+description = "Библиотека программной генерации, настройки стилей и шаблонов Microsoft Word (.docx/.dotx) по ГОСТ 7.32-2017 и стандартам оформления ВКР"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "python-docx>=1.1.0",
+    "lxml>=4.9.0",
+]
+
+[project.optional-dependencies]
+charts = [
+    "matplotlib>=3.8.0",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+word-style-vkr = "generators.vkr_guide.build:main"
+word-style-gost732 = "generators.gost732_guide.build:main"
+word-style-templates = "generators.templates.build_all:main"
+
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["word_style*", "generators*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
