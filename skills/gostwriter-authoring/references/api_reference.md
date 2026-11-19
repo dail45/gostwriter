@@ -1,6 +1,6 @@
-# `word_style` Authoring API Reference
+# GostWriter (`gostwriter`) Authoring API Reference
 
-All symbols below are importable directly from `word_style`.
+All symbols below are importable directly from `gostwriter`.
 
 ## Document Lifecycle
 

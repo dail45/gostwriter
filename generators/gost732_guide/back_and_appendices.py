@@ -7,7 +7,7 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Mm, Pt
 
-from word_style import (
+from gostwriter import (
     AppendixStatus,
     ParagraphStyle,
     Span,
@@ -24,7 +24,7 @@ from word_style import (
     omml_sub,
     resolve_paragraph_style,
 )
-from word_style.setup.xml_utils import set_table_borders, set_table_cell_margins, set_tabs
+from gostwriter.setup.xml_utils import set_table_borders, set_table_cell_margins, set_tabs
 
 from ..paths import GENERATED_FIGS_DIR
 

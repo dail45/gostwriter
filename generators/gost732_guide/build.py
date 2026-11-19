@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from word_style import DashStyle, GostDocument, StandardPreset, create_document, update_and_export_pdf
+from gostwriter import DashStyle, GostDocument, StandardPreset, create_document, update_and_export_pdf
 
 from ..paths import (
     DEFAULT_GOST732_DOCX,

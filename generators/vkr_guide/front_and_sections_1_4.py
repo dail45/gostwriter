@@ -4,7 +4,7 @@ from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
-from word_style import (
+from gostwriter import (
     CharacterStyle,
     ParagraphStyle,
     add_callout_box,
@@ -17,7 +17,7 @@ from word_style import (
     add_text,
     resolve_paragraph_style,
 )
-from word_style.setup.xml_utils import set_table_borders, set_table_cell_margins
+from gostwriter.setup.xml_utils import set_table_borders, set_table_cell_margins
 
 
 def build_front_matter(doc):

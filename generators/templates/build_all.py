@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from word_style import verify_dotx_with_word
+from gostwriter import verify_dotx_with_word
 
 from ..paths import DEFAULT_GOST732_DOTX, DEFAULT_VKR_DOTX
 from .build_gost732_dotx import generate_gost732_dotx

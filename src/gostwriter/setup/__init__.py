@@ -56,8 +56,8 @@ def setup_document(
     if apply_headers_footers:
         setup_headers_footers(doc, cfg)
 
-    doc._word_style_config = cfg
-    doc._word_style_numbering = numbering
+    doc._gostwriter_config = cfg
+    doc._gostwriter_numbering = numbering
     return DocumentContext(doc=doc, config=cfg, numbering=numbering)
 
 

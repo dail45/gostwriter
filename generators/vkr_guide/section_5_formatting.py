@@ -2,7 +2,7 @@ import os
 from docx.shared import Cm, Mm, Pt
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
-from word_style import (
+from gostwriter import (
     CharacterStyle,
     ParagraphStyle,
     add_callout_box,
@@ -28,7 +28,7 @@ from word_style import (
     omml_sup,
     resolve_paragraph_style,
 )
-from word_style.setup.xml_utils import set_tabs
+from gostwriter.setup.xml_utils import set_tabs
 
 from ..paths import DIAGRAMS_DIR, GENERATED_FIGS_DIR
 

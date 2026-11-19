@@ -91,7 +91,7 @@ class GostDocument:
             font_name=self.config.font_body,
             size_pt=self.config.size_footnote_pt,
         )
-        self.raw_doc._word_style_footnotes = self.footnotes
+        self.raw_doc._gostwriter_footnotes = self.footnotes
 
     # --- Создание содержимого ---
 

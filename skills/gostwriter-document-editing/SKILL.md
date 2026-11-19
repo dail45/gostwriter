@@ -1,19 +1,19 @@
 ---
-name: word-document-editing
-description: Safely open existing .docx or .dotx Word documents in Python, search headings/paragraphs/tables, insert new GOST-formatted blocks at any position, replace text or placeholders without losing formatting/formulas/footnotes, edit table rows, and convert arbitrary documents to GOST 7.32-2017 (default) or VKR Dik 2018. Use whenever modifying or restyling an existing Word file.
+name: gostwriter-document-editing
+description: Safely open existing .docx or .dotx Word documents in Python using GostWriter (gostwriter), search headings/paragraphs/tables, insert new GOST-formatted blocks at any position, replace text or placeholders without losing formatting/formulas/footnotes, edit table rows, and convert arbitrary documents to GOST 7.32-2017 (default) or VKR Dik 2018. Use whenever modifying or restyling an existing Word file.
 ---
 
-# Non-Destructive Editing & Standard Conversion with `word_style`
+# Non-Destructive Editing & Standard Conversion with GostWriter (`gostwriter`)
 
 Use `open_document` and the positional editing API whenever modifying an existing `.docx` or filling a `.dotx` template. Never load with raw `docx.Document()` to append GOST blocks directly—that risks overwriting `word/numbering.xml` IDs or `word/footnotes.xml`.
 
 ## Two Safe Opening Modes
 
 ### Mode A: Surgical Editing (`apply_preset=False`, default)
-Preserves existing margins, headers/footers, custom lists, existing footnotes, landscape sections, and borderless layout tables. Only injects missing `word_style` paragraph/character styles and conflict-free numbering IDs for newly inserted blocks.
+Preserves existing margins, headers/footers, custom lists, existing footnotes, landscape sections, and borderless layout tables. Only injects missing `gostwriter` paragraph/character styles and conflict-free numbering IDs for newly inserted blocks.
 
 ```python
-from word_style import StandardPreset, open_document
+from gostwriter import StandardPreset, open_document
 
 doc = open_document("existing.docx")  # defaults to GOST_732_2017 styles for new inserts, apply_preset=False
 ```
@@ -77,7 +77,7 @@ update_paragraph(p, ["Обновлённый абзац с ", Span("выделе
 ## 4. Table Editing Helpers
 
 ```python
-from word_style import append_table_row, delete_table_row, insert_table_row, set_table_cell
+from gostwriter import append_table_row, delete_table_row, insert_table_row, set_table_cell
 
 tbl = doc.find_table(caption_query="Основные характеристики")
 set_table_cell(tbl, 1, 2, "Обновлённый комментарий")
@@ -91,7 +91,7 @@ delete_table_row(tbl, 3)
 ## 5. What `convert_to_preset(...)` Preserves vs Normalizes
 
 - **Preserves**: existing custom lists (`List Bullet` / non-library `numId`), all `<w:footnote>` entries (syncing closing `)` per GOST `False` vs VKR `True`), embedded images, OMML equations, landscape sections (`orientation == LANDSCAPE`), and **borderless layout tables** (even when `restyle_tables=True`!).
-- **Normalizes**: margins & running headers/footers across all sections, built-in `Heading 1..9` / `Normal` / `List Bullet` / `List Number` styles mapped to `word_style` equivalents (`Реферат`/`Содержание` -> `HEADING_NO_TOC`, `Введение`/`Заключение` -> `HEADING_UNNUMBERED`), removes conflicting direct font/color/alignment overrides on body & heading runs while sparing `CharacterStyle` inline runs (like `Код (в тексте)`).
+- **Normalizes**: margins & running headers/footers across all sections, built-in `Heading 1..9` / `Normal` / `List Bullet` / `List Number` styles mapped to `gostwriter` equivalents (`Реферат`/`Содержание` -> `HEADING_NO_TOC`, `Введение`/`Заключение` -> `HEADING_UNNUMBERED`), removes conflicting direct font/color/alignment overrides on body & heading runs while sparing `CharacterStyle` inline runs (like `Код (в тексте)`).
 
 ## Runnable Example
 

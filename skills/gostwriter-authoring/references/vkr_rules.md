@@ -1,4 +1,4 @@
-# VKR (Dik 2018) Rules in `word_style`
+# VKR (Dik 2018) Rules in GostWriter (`gostwriter`)
 
 Use `StandardPreset.VKR_DIK_2018` **only when the user explicitly requests ВКР / дипломное проектирование / методическое пособие Д.И. Дика (2018)**.
 

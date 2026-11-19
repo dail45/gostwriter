@@ -1,16 +1,22 @@
-# GostPress (`word-style`)
+# GostWriter (`gost-writer`)
 
-**GostPress** — Python-библиотека (`word_style`), набор генераторов эталонных документов и коллекция AI-скиллов для программной вёрстки, неразрушающего редактирования и нормоконтроля документов Microsoft Word (`.docx` и `.dotx`) по **ГОСТ 7.32-2017** и методическому пособию **ВКР Д. И. Дика (2018)**.
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-dail45%2Fgost--writer-181717.svg?logo=github)](https://github.com/dail45/gost-writer)
 
-> **Название проекта:** **GostPress** (в коде — распространяемый Python-пакет `word-style` и модуль `word_style`).
+**GostWriter** — Python-библиотека (`gostwriter`), набор генераторов эталонных документов и коллекция AI-скиллов для программной вёрстки, неразрушающего редактирования и нормоконтроля документов Microsoft Word (`.docx` и `.dotx`) по **ГОСТ 7.32-2017** (отчёты о НИР) и методическому пособию **ВКР Д. И. Дика (2018)**.
+
+> **Идея названия:** *Ghostwriter* (невидимый соавтор) $\rightarrow$ **GostWriter** (твой персональный помощник, который берёт на себя всю боль ГОСТа, стандартов оформления и нормоконтроля).  
+> **Репозиторий:** [`https://github.com/dail45/gost-writer`](https://github.com/dail45/gost-writer)  
+> **Пакет:** `gost-writer` | **Импорт:** `import gostwriter`
 
 ---
 
-## Зачем нужен GostPress
+## Зачем нужен GostWriter
 
 Оформление отчётов о НИР, пояснительных записок и ВКР вручную или обычным `python-docx` ломается на деталях стандарта: многоуровневая нумерация сбрасывается и перемешивается, Word «разрезает» плейсхолдеры по разным XML-прогонам (`<w:r>`), таблицы рвутся без повтора шапки, подписи растягиваются или выравниваются неверно, а попытка перевести существующий черновик под ГОСТ затирает списки и сноски.
 
-**GostPress** решает это на уровне чистого OOXML и высокоуровневого Python API:
+**GostWriter** решает это на уровне чистого OOXML и высокоуровневого Python API:
 
 - **Два нормативных пресета из коробки:** `StandardPreset.GOST_732_2017` (включая опциональную Поправку ИУС № 12-2018 для правого поля `10 мм`) и `StandardPreset.VKR_DIK_2018`.
 - **Единая система 37 экспресс-стилей Word:** перечисления `ParagraphStyle` и `CharacterStyle` со стабильными ASCII `styleId`, скрытием лишних встроенных стилей галереи и отдельными стилями для обычного (`1,25 см`) и вложенного (`1,75 см`) цифрового перечисления.
@@ -18,7 +24,7 @@
 - **Сложные структурные элементы:** конструктор титульных листов НИР, списка исполнителей и реферата (`nir_elements`), OMML-формулы с табуляцией номера и автоматическим блоком экспликации «где …», таблицы с повтором шапки и объединением ячеек, рисунки, листинги кода и постраничные сноски.
 - **Неразрушающее редактирование и конвертация:** безопасное открытие существующих `.docx` и `.dotx` (`open_document`), поиск якорей, вставка в любую точку документа (`insert_before`, `insert_after`, `insert_at_section_end`), замена текста в split-runs, правка строк таблиц и перевод произвольных документов в целевой пресет (`convert_to_preset`) с сохранением альбомных секций, сносок, пользовательских списков и безрамочных макетных таблиц.
 - **Чистые `.dotx`-шаблоны и Word COM:** генерация пустых шаблонов Word без мусорных абзацев и автоматическое обновление автооглавления (`TOC`), номеров страниц и экспорт в PDF через MS Word (на Windows).
-- **Встроенные AI-скиллы (`skills/`):** готовые инструкции, справочники API и исполняемые примеры для AI-агентов (по умолчанию ориентированы на ГОСТ 7.32-2017).
+- **Встроенные AI-скиллы (`skills/`):** готовые инструкции, справочники API и исполняемые примеры для AI-ассистентов (по умолчанию ориентированы на ГОСТ 7.32-2017).
 
 ---
 
@@ -50,11 +56,11 @@
 # Установка библиотеки в режиме разработки (editable)
 pip install -e .
 
-# С поддержкой построения диаграмм (matplotlib) и pytest
+# С поддержкой построения диаграмм (matplotlib) и тестов
 pip install -e ".[charts,dev]"
 ```
 
-> Для автоматического обновления полей оглавления и экспорта PDF (`--update-toc`, `--verify-word`, `update_and_export_pdf`) на Windows требуется установленный Microsoft Word (COM-автоматизация). Все операции генерации, редактирования и автотесты работают и без Word.
+> Для автоматического обновления полей оглавления и экспорта PDF (`--update-toc`, `--verify-word`, `update_and_export_pdf`) на Windows требуется установленный Microsoft Word (COM-автоматизация). Все операции генерации, редактирования и автотесты работают и без Word на любых ОС (Windows, Linux, macOS).
 
 ---
 
@@ -63,7 +69,7 @@ pip install -e ".[charts,dev]"
 ### 1. Создание нового документа по ГОСТ 7.32-2017
 
 ```python
-from word_style import (
+from gostwriter import (
     AppendixStatus,
     CharacterStyle,
     Span,
@@ -84,7 +90,7 @@ doc.add_text("Вводный абзац автоматически оформл�
 doc.add_heading("1 Аналитическая часть", level=1)
 p = doc.add_text([
     "Модуль ",
-    Span("word_style.editor", style=CharacterStyle.INLINE_CODE),
+    Span("gostwriter.editor", style=CharacterStyle.INLINE_CODE),
     " поддерживает ",
     Span("неразрушающее редактирование", style=CharacterStyle.TERM_BOLD),
     ".",
@@ -95,7 +101,7 @@ doc.add_dash_list(["первый элемент перечисления", "вт
 doc.add_digit_list(["пункт с отступом 1,25 см", "следующий пункт с подпунктами:"], auto_punctuate=True)
 doc.add_nested_digit_list(["вложенный пункт с отступом 1,75 см"])
 
-# headers — это список строк шапки; сумма ширин граф <= 165.0 мм для ГОСТ 7.32-2017
+# headers — список строк шапки; сумма ширин граф <= 165.0 мм для ГОСТ 7.32-2017
 doc.add_table(
     [["Метрика", "Значение"]],
     [["Полоса набора", "165,0 мм"], ["Межстрочный интервал", "1,5"]],
@@ -122,7 +128,7 @@ doc.save("report_gost.docx")
 `open_document` сохраняет существующие списки, сноски, формулы, рисунки, альбомные секции и безрамочные таблицы (даже при включённом `restyle_tables=True`):
 
 ```python
-from word_style import StandardPreset, append_table_row, open_document, set_table_cell
+from gostwriter import StandardPreset, append_table_row, open_document, set_table_cell
 
 # Открываем произвольный черновик .docx (или шаблон .dotx) с переводом в ГОСТ 7.32-2017
 doc = open_document(
@@ -157,7 +163,7 @@ doc.save("updated.docx")
 ### 3. Генерация и заполнение `.dotx`-шаблонов
 
 ```python
-from word_style import DashStyle, StandardPreset, build_dotx_template, open_document
+from gostwriter import DashStyle, StandardPreset, build_dotx_template, open_document
 
 # Пустой шаблон .dotx строго под ГОСТ 7.32-2017 (без пустых лишних абзацев)
 tpl_path = build_dotx_template(
@@ -203,15 +209,15 @@ doc = create_document(StandardPreset.GOST_732_2017, toml_path="config.toml")
 
 ```bash
 # Сборка руководства ГОСТ 7.32-2017 (опционально --update-toc / --export-pdf через MS Word)
-word-style-gost732 --update-toc
+gost-writer-gost732 --update-toc
 # или: python -m generators.gost732_guide.build --update-toc
 
 # Сборка руководства ВКР
-word-style-vkr --update-toc
+gost-writer-vkr --update-toc
 # или: python -m generators.vkr_guide.build --update-toc
 
 # Сборка обоих .dotx шаблонов с проверкой в Word COM
-word-style-templates --verify-word
+gost-writer-templates --verify-word
 # или: python -m generators.templates.build_all --verify-word
 ```
 
@@ -219,13 +225,13 @@ word-style-templates --verify-word
 
 ## AI-скиллы (`skills/`)
 
-Папка `skills/` зарегистрирована через [.agents/skills.json](.agents/skills.json) и учит AI-ассистентов корректно писать Python-скрипты на `word_style` (**по умолчанию всегда выбирается `StandardPreset.GOST_732_2017`**, а пресет ВКР используется только при явном запросе):
+Папка `skills/` зарегистрирована через [.agents/skills.json](.agents/skills.json) и учит AI-ассистентов корректно писать Python-скрипты на `gostwriter` (**по умолчанию всегда выбирается `StandardPreset.GOST_732_2017`**, а пресет ВКР используется только при явном запросе):
 
 | Скилл | Назначение | Материалы |
 | --- | --- | --- |
-| [`word-gost-authoring`](skills/word-gost-authoring/SKILL.md) | Создание документов с нуля по ГОСТ 7.32-2017 / ВКР | [правила ГОСТ](skills/word-gost-authoring/references/gost_732_2017_rules.md), [правила ВКР](skills/word-gost-authoring/references/vkr_rules.md), [API](skills/word-gost-authoring/references/api_reference.md), [пример](skills/word-gost-authoring/examples/create_gost_report.py) |
-| [`word-document-editing`](skills/word-document-editing/SKILL.md) | Безопасное открытие `.docx`/`.dotx`, позиционная вставка, правка таблиц и конвертация | [пример](skills/word-document-editing/examples/edit_and_convert.py) |
-| [`word-template-dotx`](skills/word-template-dotx/SKILL.md) | Генерация и заполнение `.dotx`-шаблонов, настройка `config.toml` | [пример](skills/word-template-dotx/examples/create_and_fill_template.py) |
+| [`gostwriter-authoring`](skills/gostwriter-authoring/SKILL.md) | Создание документов с нуля по ГОСТ 7.32-2017 / ВКР | [правила ГОСТ](skills/gostwriter-authoring/references/gost_732_2017_rules.md), [правила ВКР](skills/gostwriter-authoring/references/vkr_rules.md), [API](skills/gostwriter-authoring/references/api_reference.md), [пример](skills/gostwriter-authoring/examples/create_gost_report.py) |
+| [`gostwriter-document-editing`](skills/gostwriter-document-editing/SKILL.md) | Безопасное открытие `.docx`/`.dotx`, позиционная вставка, правка таблиц и конвертация | [пример](skills/gostwriter-document-editing/examples/edit_and_convert.py) |
+| [`gostwriter-template-dotx`](skills/gostwriter-template-dotx/SKILL.md) | Генерация и заполнение `.dotx`-шаблонов, настройка `config.toml` | [пример](skills/gostwriter-template-dotx/examples/create_and_fill_template.py) |
 
 ---
 
@@ -242,11 +248,11 @@ word-style-templates --verify-word
 ## Структура репозитория и тесты
 
 ```text
-WORD_STYLE/
-├── pyproject.toml                  # Пакет word-style, зависимости и CLI-точки входа
+gost-writer/
+├── pyproject.toml                  # Пакет gost-writer, зависимости и CLI-точки входа
 ├── config.toml                     # Конфигурация тире, типографики и пресетов
 ├── .agents/skills.json             # Регистрация локальной папки skills/
-├── src/word_style/
+├── src/gostwriter/
 │   ├── enums.py                    # ParagraphStyle, CharacterStyle, ListKind, StandardPreset, DashStyle
 │   ├── config.py                   # StyleConfig и загрузка config.toml
 │   ├── setup/                      # Поля, settings.xml, стили, нумерация, колонтитулы
@@ -266,5 +272,6 @@ WORD_STYLE/
 Запуск полного набора автотестов (14 модульных и интеграционных тестов):
 
 ```bash
-python -m unittest discover -s tests -v
+pytest
+# или: python -m unittest discover -s tests -v
 ```

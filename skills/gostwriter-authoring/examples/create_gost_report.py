@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from word_style import (
+from gostwriter import (
     AppendixStatus,
     ApprovalBlock,
     CharacterStyle,
@@ -145,7 +145,7 @@ def build_sample_gost_report(out_path: str | Path) -> Path:
     doc.add_nested_digit_list(["вложенный шаг внутри пункта с увеличенным отступом 1,75 см"])
 
     p_fn = doc.add_text(
-        ["Модуль экспорта ", Span("word_style.exporters", style=CharacterStyle.INLINE_CODE), " поддерживает оба формата."]
+        ["Модуль экспорта ", Span("gostwriter.exporters", style=CharacterStyle.INLINE_CODE), " поддерживает оба формата."]
     )
     doc.add_footnote(p_fn, "Поддерживаются документы .docx и шаблоны .dotx согласно спецификации OOXML.")
 

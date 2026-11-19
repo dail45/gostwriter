@@ -1,11 +1,11 @@
 ---
-name: word-gost-authoring
-description: Create properly formatted Word (.docx) documents in Python using the `word_style` library, strictly following GOST 7.32-2017 by default or VKR (Dik 2018) when explicitly requested. Use whenever writing Python scripts to generate NIR reports, explanatory notes, coursework, or VKR documents.
+name: gostwriter-authoring
+description: Create properly formatted Word (.docx) documents in Python using the GostWriter (gostwriter) library, strictly following GOST 7.32-2017 by default or VKR (Dik 2018) when explicitly requested. Use whenever writing Python scripts to generate NIR reports, explanatory notes, coursework, or VKR documents.
 ---
 
-# Authoring Word Documents with `word_style`
+# Authoring Word Documents with GostWriter (`gostwriter`)
 
-Write clean Python scripts using `word_style` to build structured `.docx` documents programmatically without manually fighting OOXML, style IDs, margins, or numbering.
+Write clean Python scripts using GostWriter (`gostwriter`) to build structured `.docx` documents programmatically without manually fighting OOXML, style IDs, margins, or numbering.
 
 ## Default Standard Selection (CRITICAL)
 
@@ -21,7 +21,7 @@ Write clean Python scripts using `word_style` to build structured `.docx` docume
 
 ```python
 from pathlib import Path
-from word_style import (
+from gostwriter import (
     AppendixStatus,
     ParagraphStyle,
     Span,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from word_style import StandardPreset, build_dotx_template, verify_dotx_with_word
+from gostwriter import StandardPreset, build_dotx_template, verify_dotx_with_word
 
 from ..paths import DEFAULT_GOST732_DOTX, DEFAULT_TOML_CONFIG
 

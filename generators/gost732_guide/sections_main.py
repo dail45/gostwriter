@@ -6,7 +6,7 @@ import os
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Cm, Pt
 
-from word_style import (
+from gostwriter import (
     ParagraphStyle,
     Span,
     add_callout_box,
@@ -48,7 +48,7 @@ def build_gost732_main_sections(doc) -> None:
         "конструкторско-технологических и проектно-технологических работах [1]. Настоящий документ "
         "объединяет две функции: излагает нормативные требования стандарта в систематизированной форме "
         "и одновременно служит эталонным образцом и готовым шаблоном стилей Microsoft Word, собранным "
-        "исключительно средствами библиотеки word_style.",
+        "исключительно средствами библиотеки GostWriter.",
     )
     add_text(
         doc,

@@ -1,4 +1,4 @@
-# GOST 7.32-2017 (NIR Report) Rules in `word_style`
+# GOST 7.32-2017 (NIR Report) Rules in GostWriter (`gostwriter`)
 
 `StandardPreset.GOST_732_2017` is the **default standard** for all general scientific, technical, and NIR reports.
 

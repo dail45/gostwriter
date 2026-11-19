@@ -9,7 +9,7 @@ from pathlib import Path
 import docx
 from docx.shared import Pt, RGBColor
 
-from word_style import (
+from gostwriter import (
     ParagraphStyle,
     StandardPreset,
     append_table_row,

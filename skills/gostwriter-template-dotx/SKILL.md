@@ -1,6 +1,6 @@
 ---
-name: word-template-dotx
-description: Generate empty pre-configured Word templates (.dotx), fill .dotx templates into .docx reports, or customize config.toml / StyleConfig typography (dash style em/en, margins, amendment_right_10mm, fonts). Defaults to GOST 7.32-2017 unless VKR is explicitly requested.
+name: gostwriter-template-dotx
+description: Generate empty pre-configured Word templates (.dotx), fill .dotx templates into .docx reports, or customize config.toml / StyleConfig typography (dash style em/en, margins, amendment_right_10mm, fonts) using GostWriter (gostwriter). Defaults to GOST 7.32-2017 unless VKR is explicitly requested.
 ---
 
 # Creating `.dotx` Templates & Tuning Typography Configuration
@@ -15,7 +15,7 @@ Always default to **`StandardPreset.GOST_732_2017`** unless the user explicitly 
 
 ```python
 from pathlib import Path
-from word_style import DashStyle, StandardPreset, build_dotx_template, verify_dotx_with_word
+from gostwriter import DashStyle, StandardPreset, build_dotx_template, verify_dotx_with_word
 
 # GOST 7.32-2017 template (margins 20/20/30/15 mm, bottom-center PAGE, no doc code, em-dash)
 gost_tpl = build_dotx_template("Шаблон_ГОСТ.dotx", preset=StandardPreset.GOST_732_2017)
@@ -42,7 +42,7 @@ vkr_tpl = build_dotx_template("Шаблон_ВКР.dotx", preset=StandardPreset.
 `open_document` natively reads `.dotx` packages, retains every style and numbering ID, and `doc.save("out.docx")` automatically converts the OPC content-type back to `.docx` (`wordprocessingml.document.main+xml`).
 
 ```python
-from word_style import open_document, StandardPreset
+from gostwriter import open_document, StandardPreset
 
 doc = open_document("Шаблон_ГОСТ.dotx", preset=StandardPreset.GOST_732_2017)
 doc.add_toc()

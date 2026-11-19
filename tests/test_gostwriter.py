@@ -1,4 +1,4 @@
-"""Комплексные автотесты библиотеки word_style, пресетов ВКР / ГОСТ 7.32-2017 и генерации .dotx."""
+"""Комплексные автотесты библиотеки GostWriter (gostwriter), пресетов ВКР / ГОСТ 7.32-2017 и генерации .dotx."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Mm, Pt, RGBColor
 from lxml import etree
 
-from word_style import (
+from gostwriter import (
     AppendixStatus,
     ApprovalBlock,
     CharacterStyle,
@@ -76,8 +76,8 @@ from word_style import (
     update_paragraph,
     validate_appendix_code,
 )
-from word_style.exporters.dotx_writer import WML_DOC_MAIN, WML_TEMPLATE_MAIN
-from word_style.setup.xml_utils import W_NS
+from gostwriter.exporters.dotx_writer import WML_DOC_MAIN, WML_TEMPLATE_MAIN
+from gostwriter.setup.xml_utils import W_NS
 
 
 def _qn(local: str) -> str:

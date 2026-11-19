@@ -12,17 +12,17 @@ def unwrap_doc(doc):
     if hasattr(doc, "raw_doc") and hasattr(doc, "config") and hasattr(doc, "numbering"):
         return doc.raw_doc, doc.config, doc.numbering, doc.footnotes
 
-    cfg = getattr(doc, "_word_style_config", None)
+    cfg = getattr(doc, "_gostwriter_config", None)
     if cfg is None:
         cfg = StyleConfig()
-        doc._word_style_config = cfg
+        doc._gostwriter_config = cfg
 
-    numbering = getattr(doc, "_word_style_numbering", None)
+    numbering = getattr(doc, "_gostwriter_numbering", None)
     if numbering is None:
         numbering = NumberingManager(doc, cfg)
-        doc._word_style_numbering = numbering
+        doc._gostwriter_numbering = numbering
 
-    footnotes = getattr(doc, "_word_style_footnotes", None)
+    footnotes = getattr(doc, "_gostwriter_footnotes", None)
     if footnotes is None:
         footnotes = FootnoteManager(
             doc,
@@ -30,6 +30,6 @@ def unwrap_doc(doc):
             size_pt=cfg.size_footnote_pt,
             font_name=cfg.font_body,
         )
-        doc._word_style_footnotes = footnotes
+        doc._gostwriter_footnotes = footnotes
 
     return doc, cfg, numbering, footnotes

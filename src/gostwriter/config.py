@@ -1,4 +1,4 @@
-"""Конфигурация библиотеки word_style, пресеты стандартов и загрузка из config.toml."""
+"""Конфигурация библиотеки GostWriter, пресеты стандартов и загрузка из config.toml."""
 
 from __future__ import annotations
 

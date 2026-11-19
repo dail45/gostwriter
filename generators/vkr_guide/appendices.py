@@ -3,7 +3,7 @@ from docx.shared import Cm, Mm, Pt
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
 
-from word_style import (
+from gostwriter import (
     AppendixStatus,
     ParagraphStyle,
     add_appendix_heading,
@@ -17,7 +17,7 @@ from word_style import (
     add_text,
     resolve_paragraph_style,
 )
-from word_style.setup.xml_utils import set_table_borders, set_table_cell_margins
+from gostwriter.setup.xml_utils import set_table_borders, set_table_cell_margins
 
 from ..paths import DIAGRAMS_DIR
 

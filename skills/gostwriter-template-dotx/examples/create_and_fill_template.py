@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from word_style import DashStyle, StandardPreset, build_dotx_template, open_document
+from gostwriter import DashStyle, StandardPreset, build_dotx_template, open_document
 
 
 def build_and_use_template(out_dotx: str | Path, out_docx: str | Path) -> tuple[Path, Path]:

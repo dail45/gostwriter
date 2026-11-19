@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "word-style"
+name = "gost-writer"
 version = "0.2.0"
-description = "Библиотека программной генерации, настройки стилей и шаблонов Microsoft Word (.docx/.dotx) по ГОСТ 7.32-2017 и стандартам оформления ВКР"
+description = "GostWriter — программная вёрстка, стилизация, неразрушающее редактирование и генерация шаблонов Microsoft Word (.docx/.dotx) по ГОСТ 7.32-2017 и ВКР"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -22,13 +22,16 @@ dev = [
 ]
 
 [project.scripts]
-word-style-vkr = "generators.vkr_guide.build:main"
-word-style-gost732 = "generators.gost732_guide.build:main"
-word-style-templates = "generators.templates.build_all:main"
+gost-writer-vkr = "generators.vkr_guide.build:main"
+gost-writer-gost732 = "generators.gost732_guide.build:main"
+gost-writer-templates = "generators.templates.build_all:main"
+gostwriter-vkr = "generators.vkr_guide.build:main"
+gostwriter-gost732 = "generators.gost732_guide.build:main"
+gostwriter-templates = "generators.templates.build_all:main"
 
 [tool.setuptools.packages.find]
 where = ["src", "."]
-include = ["word_style*", "generators*"]
+include = ["gostwriter*", "generators*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]

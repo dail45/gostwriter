@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from word_style import (
+from gostwriter import (
     ApprovalBlock,
     ExecutorEntry,
     ExecutorGroup,
