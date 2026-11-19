@@ -38,6 +38,7 @@ from gostwriter import (
     add_digit_list,
     add_example,
     add_executors_list,
+    add_explication,
     add_formula,
     add_heading,
     add_letter_list,
@@ -77,6 +78,7 @@ from gostwriter import (
     update_paragraph,
     validate_appendix_code,
 )
+from gostwriter.authoring.formulas import _calc_dik_where_tabs_dxa
 from gostwriter.exporters.dotx_writer import WML_DOC_MAIN, WML_TEMPLATE_MAIN
 from gostwriter.setup.xml_utils import W_NS
 
@@ -143,7 +145,13 @@ class TestTask02DashConfig(unittest.TestCase):
             self.assertIn(f"Примечание {expected_char} ", full_text)
             self.assertIn(f"Пример {expected_char} ", full_text)
             self.assertIn(f"Таблица 1 {expected_char} Заголовок", full_text)
-            self.assertIn(f"где\tx\t{expected_char}\tвеличина.", full_text)
+            self.assertIn(f"где\tx\u00A0{expected_char}\tвеличина.", full_text)
+
+            # Проверяем сохранение исходного формата ГОСТ 7.32-2017
+            doc_gost = create_document(StandardPreset.GOST_732_2017, dash=dash_style)
+            add_formula(doc_gost, omml_run("x"), number_str="1", explication=[("x", "величина")])
+            full_text_gost = "\n".join(p.text for p in doc_gost.raw_doc.paragraphs)
+            self.assertIn(f"где\tx\t{expected_char}\tвеличина.", full_text_gost)
 
 
 class TestTask03LibraryApiAndEnums(unittest.TestCase):
@@ -1089,6 +1097,176 @@ class TestMultilevelListsAndIndents(unittest.TestCase):
             ovr = num_el.find(f".//{_qn('lvlOverride')}")
             self.assertEqual(ovr.get(_qn("ilvl")), "1")
             self.assertEqual(ovr.find(_qn("startOverride")).get(_qn("val")), "1")
+
+
+class TestDikWhereExplication(unittest.TestCase):
+    """Тестирование блока пояснений к формулам («где …») по методичке Д.И. Дика (ВКР)."""
+
+    def test_gost_732_regression_no_right_tabs(self) -> None:
+        """Регрессионный тест: для ГОСТ 7.32-2017 правые табуляторы не появляются, сохраняется классический формат."""
+        doc = create_document(StandardPreset.GOST_732_2017)
+        items = [
+            ("ω₀", "частота среза, рад/с"),
+            ("Tₙ(·)", "полином Чебышева n-го порядка"),
+            ("n", "порядок фильтра"),
+            ("ε", "параметр пульсаций"),
+        ]
+        ps = add_explication(doc, items)
+        self.assertEqual(len(ps), 4)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "gost_expl.docx"
+            doc.save(out_path)
+            with zipfile.ZipFile(out_path, "r") as zf:
+                doc_xml = etree.fromstring(zf.read("word/document.xml"))
+
+        paras = doc_xml.find(_qn("body")).findall(_qn("p"))
+        self.assertEqual(len(paras), 4)
+
+        for p in paras:
+            pPr = p.find(_qn("pPr"))
+            tabs_el = pPr.find(_qn("tabs")) if pPr is not None else None
+            if tabs_el is not None:
+                # В ГОСТ 7.32 нет прямой правой табуляции на абзацах блока «где»
+                right_tabs = [t for t in tabs_el.findall(_qn("tab")) if t.get(_qn("val")) == "right"]
+                self.assertEqual(len(right_tabs), 0)
+
+        # Проверяем текстовую структуру ГОСТ 7.32 (три левых табулятора: где\t...\t—\t...)
+        self.assertTrue(paras[0].find(f".//{_qn('t')}").text.startswith("где"))
+        full_text = "\n".join(p.text for p in doc.raw_doc.paragraphs)
+        self.assertIn("где\tω₀\t—\tчастота среза, рад/с;", full_text)
+        self.assertIn("\tTₙ(·)\t—\tполином Чебышева n-го порядка;", full_text)
+
+    def test_dik_short_symbols_tabs_indents_and_runs(self) -> None:
+        """Проверка коротких символов для ВКР Дика: P1 (right) < P2 (left), ind left==hanging==P2, структура строк."""
+        doc = create_document(StandardPreset.VKR_DIK_2018)
+        items = [
+            ("ω₀", "частота среза, рад/с"),
+            ("Tₙ(·)", "полином Чебышева n-го порядка"),
+            ("n", "порядок фильтра"),
+            ("ε", "параметр пульсаций"),
+        ]
+        ps = add_explication(doc, items, font_pt=12.0)
+        self.assertEqual(len(ps), 4)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "dik_short.docx"
+            doc.save(out_path)
+            with zipfile.ZipFile(out_path, "r") as zf:
+                doc_xml = etree.fromstring(zf.read("word/document.xml"))
+
+        paras = doc_xml.find(_qn("body")).findall(_qn("p"))
+        self.assertEqual(len(paras), 4)
+
+        expected_p1, expected_p2 = _calc_dik_where_tabs_dxa([it[0] for it in items], 12.0)
+        self.assertGreater(expected_p1, 0)
+        self.assertGreater(expected_p2, expected_p1)
+
+        for idx, p in enumerate(paras):
+            pPr = p.find(_qn("pPr"))
+            self.assertIsNotNone(pPr)
+
+            # Проверка tabs
+            tabs_el = pPr.find(_qn("tabs"))
+            self.assertIsNotNone(tabs_el)
+            tabs = tabs_el.findall(_qn("tab"))
+            self.assertEqual(len(tabs), 2)
+            self.assertEqual(tabs[0].get(_qn("val")), "right")
+            self.assertEqual(int(tabs[0].get(_qn("pos"))), expected_p1)
+            self.assertEqual(tabs[1].get(_qn("val")), "left")
+            self.assertEqual(int(tabs[1].get(_qn("pos"))), expected_p2)
+
+            # Проверка ind (left == hanging == pos_desc)
+            ind_el = pPr.find(_qn("ind"))
+            self.assertIsNotNone(ind_el)
+            self.assertEqual(int(ind_el.get(_qn("left"))), expected_p2)
+            self.assertEqual(int(ind_el.get(_qn("hanging"))), expected_p2)
+
+            # Проверка jc (both)
+            jc_el = pPr.find(_qn("jc"))
+            self.assertIsNotNone(jc_el)
+            self.assertEqual(jc_el.get(_qn("val")), "both")
+
+            # Проверка keepNext: на строках 0..N-2 есть keepNext, на последней нет
+            keep_el = pPr.find(_qn("keepNext"))
+            if idx < len(paras) - 1:
+                self.assertIsNotNone(keep_el)
+                self.assertNotEqual(keep_el.get(_qn("val")), "0")
+            else:
+                self.assertTrue(keep_el is None or keep_el.get(_qn("val")) == "0")
+
+        # Проверка порядка дочерних элементов pPr (ECMA-376)
+        p0_tags = [el.tag.split("}")[-1] for el in paras[0].find(_qn("pPr"))]
+        self.assertEqual(p0_tags, ["pStyle", "keepNext", "tabs", "ind", "jc"])
+
+        # Проверка структуры 1-й строки: "где", tab, символ+тире, tab, описание
+        p0_run_elems = [el.tag.split("}")[-1] + (": " + el.text if el.text else "") for r in paras[0].findall(_qn("r")) for el in r]
+        self.assertEqual(p0_run_elems[0], "t: где")
+        self.assertEqual(p0_run_elems[1], "tab")
+        self.assertTrue(p0_run_elems[2].startswith("t: ω₀\u00A0"))
+        self.assertEqual(p0_run_elems[3], "tab")
+
+        # Проверка структуры 2-й строки: tab (без "где"), символ+тире, tab, описание
+        p1_run_elems = [el.tag.split("}")[-1] + (": " + el.text if el.text else "") for r in paras[1].findall(_qn("r")) for el in r]
+        self.assertEqual(p1_run_elems[0], "tab")
+        self.assertTrue(p1_run_elems[1].startswith("t: Tₙ(·)\u00A0"))
+        self.assertEqual(p1_run_elems[2], "tab")
+
+    def test_dik_long_symbol_dynamic_expansion(self) -> None:
+        """Проверка динамического расширения P1 и P2 для длинного символа Tₙ(ω₀/ω)."""
+        items_short = [
+            ("ω₀", "частота среза, рад/с"),
+            ("Tₙ(·)", "полином Чебышева n-го порядка"),
+            ("n", "порядок фильтра"),
+            ("ε", "параметр пульсаций"),
+        ]
+        items_long = [
+            ("ω₀", "частота среза, рад/с"),
+            ("Tₙ(ω₀/ω)", "полином Чебышева n-го порядка"),
+            ("n", "порядок фильтра"),
+            ("ε", "параметр пульсаций"),
+        ]
+
+        p1_short, p2_short = _calc_dik_where_tabs_dxa([it[0] for it in items_short], 12.0)
+        p1_long, p2_long = _calc_dik_where_tabs_dxa([it[0] for it in items_long], 12.0)
+
+        self.assertGreater(p1_long, p1_short)
+        self.assertGreater(p2_long, p2_short)
+
+        doc = create_document(StandardPreset.VKR_DIK_2018)
+        add_explication(doc, items_long, font_pt=12.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "dik_long.docx"
+            doc.save(out_path)
+            with zipfile.ZipFile(out_path, "r") as zf:
+                doc_xml = etree.fromstring(zf.read("word/document.xml"))
+
+        p0 = doc_xml.find(_qn("body")).findall(_qn("p"))[0]
+        tabs = p0.find(f".//{_qn('tabs')}").findall(_qn("tab"))
+        self.assertEqual(int(tabs[0].get(_qn("pos"))), p1_long)
+        self.assertEqual(int(tabs[1].get(_qn("pos"))), p2_long)
+
+    def test_dik_single_symbol(self) -> None:
+        """Проверка блока «где» из одного символа (без падений max() на пустой последовательности)."""
+        doc = create_document(StandardPreset.VKR_DIK_2018)
+        ps = add_explication(doc, [("ω₀", "частота среза")], font_pt=12.0)
+        self.assertEqual(len(ps), 1)
+
+        p1, p2 = _calc_dik_where_tabs_dxa(["ω₀"], 12.0)
+        self.assertGreater(p1, 0)
+        self.assertGreater(p2, p1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "dik_single.docx"
+            doc.save(out_path)
+            with zipfile.ZipFile(out_path, "r") as zf:
+                doc_xml = etree.fromstring(zf.read("word/document.xml"))
+
+        paras = doc_xml.find(_qn("body")).findall(_qn("p"))
+        self.assertEqual(len(paras), 1)
+        tabs = paras[0].find(f".//{_qn('tabs')}").findall(_qn("tab"))
+        self.assertEqual(int(tabs[0].get(_qn("pos"))), p1)
+        self.assertEqual(int(tabs[1].get(_qn("pos"))), p2)
 
 
 if __name__ == "__main__":

@@ -348,9 +348,16 @@ def build_section_5(doc):
 
     add_example(doc, "1 Плотность каждого образца ρ, кг/м³, вычисляют по формуле")
     eq1 = omml_run("ρ = ", False) + omml_frac(omml_run("m"), omml_run("V"))
-    add_formula(doc, eq1, number_str="1", punct=",")
-    add_text(doc, "где\tm\t—\tмасса образца, кг;", style=ParagraphStyle.EXPLICATION)
-    add_text(doc, "\tV\t—\tобъём образца, м³.", style=ParagraphStyle.EXPLICATION)
+    add_formula(
+        doc,
+        eq1,
+        number_str="1",
+        punct=",",
+        explication=[
+            ("m", "масса образца, кг"),
+            ("V", "объём образца, м³"),
+        ],
+    )
 
     add_example(doc, "2 Амплитудно-частотная характеристика фильтра Чебышева второго рода описывается формулой")
     eq19 = omml_run("K(ω) = ", False) + omml_frac(
@@ -362,11 +369,18 @@ def build_section_5(doc):
             )
         )
     )
-    add_formula(doc, eq19, number_str="19", punct=",")
-    add_text(doc, "где\tω₀\t—\tчастота среза, рад/с;", style=ParagraphStyle.EXPLICATION)
-    add_text(doc, "\tTₙ(ω₀/ω)\t—\tполином Чебышева n-го порядка;", style=ParagraphStyle.EXPLICATION)
-    add_text(doc, "\tn\t—\tпорядок фильтра;", style=ParagraphStyle.EXPLICATION)
-    add_text(doc, "\tε\t—\tпараметр, определяющий величину пульсаций амплитудно-частотной характеристики в полосе задерживания.", style=ParagraphStyle.EXPLICATION)
+    add_formula(
+        doc,
+        eq19,
+        number_str="19",
+        punct=",",
+        explication=[
+            ("ω₀", "частота среза, рад/с"),
+            ("Tₙ(ω₀/ω)", "полином Чебышева n-го порядка"),
+            ("n", "порядок фильтра"),
+            ("ε", "параметр, определяющий величину пульсаций амплитудно-частотной характеристики в полосе задерживания"),
+        ],
+    )
 
     add_text(
         doc,

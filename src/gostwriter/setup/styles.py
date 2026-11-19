@@ -11,7 +11,12 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 from ..config import StyleConfig
-from ..enums import BuiltinParagraphStyle, CharacterStyle, ParagraphStyle
+from ..enums import (
+    BuiltinParagraphStyle,
+    CharacterStyle,
+    ParagraphStyle,
+    StandardPreset,
+)
 from .numbering import AbstractNumId
 from .xml_utils import (
     clear_numpr,
@@ -151,6 +156,10 @@ def _apply_para_props(
 
     if tabs is not None:
         set_tabs(pPr, tabs)
+    else:
+        tabs_el = pPr.find(qn("w:tabs"))
+        if tabs_el is not None:
+            pPr.remove(tabs_el)
     if shading_fill:
         set_shading(pPr, shading_fill)
     if borders:
@@ -730,18 +739,20 @@ def build_all_styles(
         priority=21,
     )
 
+    is_vkr = cfg.preset is StandardPreset.VKR_DIK_2018
     add_pstyle(
         ParagraphStyle.EXPLICATION,
         next_style=normal,
         font_name=cfg.font_body,
         size_pt=cfg.size_body_pt,
         align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        left_cm=cfg.explication_left_cm,
-        first_line_cm=cfg.explication_first_line_cm,
+        left_cm=None if is_vkr else cfg.explication_left_cm,
+        right_cm=None if is_vkr else 0.0,
+        first_line_cm=None if is_vkr else cfg.explication_first_line_cm,
         space_before_pt=0,
         space_after_pt=0,
         line_spacing=cfg.line_spacing,
-        tabs=cfg.explication_tabs_dxa,
+        tabs=None if is_vkr else cfg.explication_tabs_dxa,
         quick_style=True,
         priority=22,
     )
