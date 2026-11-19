@@ -20,6 +20,8 @@ size_inline_code_pt = 12.0
 line_spacing = 1.5
 first_line_cm = 1.25
 nested_list_cm = 1.75
+# Режим отступов для вложенных списков: "zero" (ГОСТ, по умолчанию) или "staircase" (лесенка)
+nested_list_indent_mode = "zero"
 auto_hyphenation = true
 hyphenation_zone_dxa = 425
 consecutive_hyphen_limit = 3

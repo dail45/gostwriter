@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -66,9 +68,9 @@ def _apply_para_props(
     all_caps: bool = False,
     color: str = "000000",
     align: WD_ALIGN_PARAGRAPH = WD_ALIGN_PARAGRAPH.JUSTIFY,
-    first_line_cm: float = 1.25,
-    left_cm: float = 0.0,
-    right_cm: float = 0.0,
+    first_line_cm: float | None = 1.25,
+    left_cm: float | None = 0.0,
+    right_cm: float | None = 0.0,
     space_before_pt: float = 0.0,
     space_after_pt: float = 0.0,
     line_spacing: float = 1.5,
@@ -113,9 +115,23 @@ def _apply_para_props(
 
     pf = style.paragraph_format
     pf.alignment = align
-    pf.left_indent = Cm(left_cm)
-    pf.right_indent = Cm(right_cm)
-    pf.first_line_indent = Cm(first_line_cm)
+    if left_cm is not None:
+        pf.left_indent = Cm(left_cm)
+    else:
+        pf.left_indent = None
+    if right_cm is not None:
+        pf.right_indent = Cm(right_cm)
+    else:
+        pf.right_indent = None
+    if first_line_cm is not None:
+        pf.first_line_indent = Cm(first_line_cm)
+    else:
+        pf.first_line_indent = None
+
+    if first_line_cm is None and left_cm is None and right_cm is None:
+        ind = pPr.find(qn("w:ind"))
+        if ind is not None:
+            pPr.remove(ind)
     pf.space_before = Pt(space_before_pt)
     pf.space_after = Pt(space_after_pt)
     pf.line_spacing = line_spacing
@@ -160,6 +176,25 @@ def _hide_builtin_quick_styles(doc) -> None:
                 st.remove(qf)
 
 
+def _clean_builtin_list_numpr(doc) -> None:
+    """
+    Очистить numPr у встроенных стилей Microsoft Word (List Bullet, List Number и т.п.),
+    унаследованных от default-шаблона python-docx, чтобы исключить конфликт numId
+    с нашими экспресс-стилями списков (GostListDash, GostListAlpha, GostListDigit).
+    """
+    styles_el = doc.styles._element
+    for st in list(styles_el):
+        if st.tag.endswith("}style") and st.attrib.get(qn("w:customStyle")) != "1":
+            sid = st.attrib.get(qn("w:styleId"), "")
+            if sid.startswith("Heading"):
+                continue
+            pPr = st.find(qn("w:pPr"))
+            if pPr is not None:
+                numPr = pPr.find(qn("w:numPr"))
+                if numPr is not None:
+                    pPr.remove(numPr)
+
+
 def _configure_doc_defaults(doc, cfg: StyleConfig) -> None:
     styles_el = doc.styles._element
     dd = styles_el.find(qn("w:docDefaults"))
@@ -199,9 +234,10 @@ def build_all_styles(
     if not only_missing_custom:
         if cfg.clean_quick_styles:
             _hide_builtin_quick_styles(doc)
+        _clean_builtin_list_numpr(doc)
         _configure_doc_defaults(doc, cfg)
 
-    base_kw = dict(font_name=cfg.font_body, lang=cfg.language)
+    base_kw: dict[str, Any] = {"font_name": cfg.font_body, "lang": cfg.language}
 
     # 1. Normal ("Обычный")
     normal = doc.styles[ParagraphStyle.NORMAL.value]
@@ -328,6 +364,13 @@ def build_all_styles(
         try:
             s = doc.styles[pstyle.value]
             if only_missing_custom:
+                if pstyle in (ParagraphStyle.LIST_DASH, ParagraphStyle.LIST_ALPHA, ParagraphStyle.LIST_DIGIT):
+                    st_el = s._element
+                    pPr = st_el.find(qn("w:pPr"))
+                    if pPr is not None and pPr.find(qn("w:numPr")) is None and "num_id" in kwargs:
+                        nid = kwargs["num_id"]
+                        if nid not in ("inherit", None):
+                            set_numpr(pPr, int(nid), kwargs.get("ilvl", 0))
                 return s
         except KeyError:
             s = doc.styles.add_style(pstyle.value, WD_STYLE_TYPE.PARAGRAPH)
@@ -593,8 +636,9 @@ def build_all_styles(
         font_name=cfg.font_body,
         size_pt=cfg.size_body_pt,
         align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=cfg.first_line_cm,
-        left_cm=0.0,
+        first_line_cm=None,
+        left_cm=None,
+        right_cm=None,
         line_spacing=cfg.line_spacing,
         num_id=nid_map[AbstractNumId.LIST_DASH],
         ilvl=0,
@@ -609,8 +653,9 @@ def build_all_styles(
         font_name=cfg.font_body,
         size_pt=cfg.size_body_pt,
         align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=cfg.first_line_cm,
-        left_cm=0.0,
+        first_line_cm=None,
+        left_cm=None,
+        right_cm=None,
         line_spacing=cfg.line_spacing,
         num_id=nid_map[AbstractNumId.LIST_ALPHA],
         ilvl=0,
@@ -625,8 +670,9 @@ def build_all_styles(
         font_name=cfg.font_body,
         size_pt=cfg.size_body_pt,
         align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=cfg.first_line_cm,
-        left_cm=0.0,
+        first_line_cm=None,
+        left_cm=None,
+        right_cm=None,
         line_spacing=cfg.line_spacing,
         num_id=nid_map[AbstractNumId.LIST_DIGIT],
         ilvl=0,
@@ -635,22 +681,6 @@ def build_all_styles(
     )
     if not (only_missing_custom and s_dig.next_paragraph_style == s_dig):
         s_dig.next_paragraph_style = s_dig
-
-    s_dig_nested = add_pstyle(
-        ParagraphStyle.LIST_DIGIT_NESTED,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=cfg.nested_list_cm,
-        left_cm=0.0,
-        line_spacing=cfg.line_spacing,
-        num_id=nid_map[AbstractNumId.LIST_DIGIT_NESTED],
-        ilvl=0,
-        quick_style=True,
-        priority=18,
-    )
-    if not (only_missing_custom and s_dig_nested.next_paragraph_style == s_dig_nested):
-        s_dig_nested.next_paragraph_style = s_dig_nested
 
     # Рисунки
     s_fig_cap = add_pstyle(

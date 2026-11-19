@@ -142,7 +142,7 @@ def build_sample_gost_report(out_path: str | Path) -> Path:
         auto_punctuate=True,
     )
     doc.add_digit_list(["инициализация конфигурации", "применение пресета ГОСТ 7.32-2017"], auto_punctuate=True)
-    doc.add_nested_digit_list(["вложенный шаг внутри пункта с увеличенным отступом 1,75 см"])
+    doc.add_digit_list(["вложенный шаг внутри пункта с увеличенным отступом 1,75 см"], level=1)
 
     p_fn = doc.add_text(
         ["Модуль экспорта ", Span("gostwriter.exporters", style=CharacterStyle.INLINE_CODE), " поддерживает оба формата."]

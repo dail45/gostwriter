@@ -49,7 +49,7 @@ doc.add_text(["Модуль ", Span("core.py", style=CharacterStyle.INLINE_CODE)
 doc.add_dash_list(["первый элемент", "второй элемент"], auto_punctuate=True)
 doc.add_letter_list(["вариант а", "вариант б"], auto_punctuate=True)
 doc.add_digit_list(["пункт 1", "пункт 2"], auto_punctuate=True)
-doc.add_nested_digit_list(["подпункт 1", "подпункт 2"])  # extra 1.75 cm indent inside letter/digit items
+doc.add_digit_list(["подпункт 1", "подпункт 2"], level=1)  # extra 1.75 cm indent inside letter/digit items
 
 # Save (calls footnotes finalize_blob automatically)
 out = doc.save(Path("report_gost.docx"))
@@ -81,9 +81,9 @@ out = doc.save(Path("report_gost.docx"))
    - For `РЕФЕРАТ`, `СПИСОК ИСПОЛНИТЕЛЕЙ`, and `СОДЕРЖАНИЕ`, pass `numbered=False, in_toc=False` (note: `add_toc()`, `add_nir_abstract()`, and `add_executors_list()` already default to `in_toc=False`).
 
 3. **Lists & Alphabets**:
-   - Prefer `doc.add_dash_list(...)`, `doc.add_letter_list(...)`, `doc.add_digit_list(...)`, `doc.add_nested_digit_list(...)`, `doc.add_bibliography(...)`, or `doc.add_list(items, ListKind.DIGIT)`.
+   - Prefer `doc.add_dash_list(...)`, `doc.add_letter_list(...)`, `doc.add_digit_list(...)` (use `level=1` for nested lists), `doc.add_bibliography(...)`, or `doc.add_list(items, ListKind.DIGIT, level=...)`.
    - Never construct list prefixes manually with `Normal` style when a list helper applies.
-   - `add_letter_list(..., strict_gost_letters=True)` automatically skips Russian letters forbidden by GOST 7.32-2017 clause 6.4.6 (`ё, з, й, о, ч, ъ, ы, ь`) when a list exceeds 7 items.
+   - `add_letter_list(..., strict_gost_letters=True)` automatically skips Russian letters forbidden by GOST 7.32-2017 clause 6.4.6 (`ё, з, й, о, ч, ъ, ы, ь`) via native Word numbering (`startOverride`), and switches to decimal numbering (`1)`, `2)`, ...) if the list exceeds 25 items.
 
 4. **Formulas, Figures, Notes, Footnotes, Appendices**:
    - `add_formula(omml_inner_xml, number_str="1", explication=[("x", "входной сигнал")])` automatically wraps `<m:oMath>`, adds trailing comma before `где ...`, and tab-aligns `where — meaning`.

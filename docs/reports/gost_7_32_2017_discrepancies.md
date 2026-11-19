@@ -77,6 +77,6 @@
 | Отсутствие разрядки в словах `Таблица` и `Примечание`, надпись `Продолжение таблицы` | `label_letter_spacing=False`, `table_continuation_italic=False` в `StyleConfig` + `tables.py`/`blocks.py` | `0.2`, `2` |
 | Сноски без закрывающей скобки `1` вместо `1)` | `footnote_closing_paren=False` в `authoring/footnotes.py` | `0.2`, `0.3`, `2` |
 | Свободная строка сверху/снизу формулы и `где` с абзаца `1,25 см` | `formula_spacing_pt=14`, `explication_first_line_cm=1.25` в `StyleConfig` + `formulas.py` | `0.2`, `2` |
-| Обычное цифровое перечисление `1)` с отступом `1,25 см` + защита от запрещённых букв | `ParagraphStyle.LIST_DIGIT` (1,25 см) + `ParagraphStyle.LIST_DIGIT_NESTED` (1,75 см) + `GOST_RU_LETTERS` | `0`, `2` |
+| Обычное цифровое перечисление `1)` с отступом `1,25 см` + защита от запрещённых букв | `ParagraphStyle.LIST_DIGIT` (многоуровневый, `level=0` 1,25 см, `level=1` 1,75 см) | `0`, `2` |
 | Новые элементы НИР: Титул, Исполнители, Реферат, Термины, Сокращения, Приложение (с прописной) | Модуль `src/gostwriter/authoring/nir_elements.py` | `2` |
 | Чистые шаблоны Word для обоих вариантов | `src/gostwriter/exporters/dotx_writer.py` + `generators/templates/` | `3` |

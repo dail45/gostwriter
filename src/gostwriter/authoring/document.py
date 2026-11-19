@@ -51,7 +51,6 @@ from .lists import (
     add_digit_list,
     add_letter_list,
     add_list,
-    add_nested_digit_list,
 )
 from .media import add_figure
 from .tables import add_table
@@ -117,6 +116,7 @@ class GostDocument:
         items: Sequence[TextContent],
         kind: ListKind = ListKind.DASH,
         *,
+        level: int = 0,
         auto_punctuate: bool = False,
         strict_gost_letters: bool = True,
     ) -> list:
@@ -125,40 +125,51 @@ class GostDocument:
             self,
             items,
             kind=kind,
+            level=level,
             auto_punctuate=auto_punctuate,
             strict_gost_letters=strict_gost_letters,
         )
 
-    def add_dash_list(self, items: Sequence[TextContent], *, auto_punctuate: bool = False) -> list:
-        """Вставить перечисление с тире (1-й уровень, отступ 1.25 см)."""
-        return add_dash_list(self, items, auto_punctuate=auto_punctuate)
+    def add_dash_list(
+        self,
+        items: Sequence[TextContent],
+        *,
+        level: int = 0,
+        auto_punctuate: bool = False,
+    ) -> list:
+        """Вставить маркированное перечисление с тире."""
+        return add_dash_list(self, items, level=level, auto_punctuate=auto_punctuate)
 
     def add_letter_list(
         self,
         items: Sequence[TextContent],
         *,
+        level: int = 0,
         auto_punctuate: bool = False,
         strict_gost_letters: bool = True,
     ) -> list:
-        """Вставить буквенное перечисление а), б), в)... (1-й уровень, отступ 1.25 см)."""
+        """Вставить буквенное перечисление а), б), в)..."""
         return add_letter_list(
             self,
             items,
+            level=level,
             auto_punctuate=auto_punctuate,
             strict_gost_letters=strict_gost_letters,
         )
 
-    def add_digit_list(self, items: Sequence[TextContent], *, auto_punctuate: bool = False) -> list:
-        """Вставить обычное цифровое перечисление 1), 2), 3)... (1-й уровень, отступ 1.25 см)."""
-        return add_digit_list(self, items, auto_punctuate=auto_punctuate)
+    def add_digit_list(
+        self,
+        items: Sequence[TextContent],
+        *,
+        level: int = 0,
+        auto_punctuate: bool = False,
+    ) -> list:
+        """Вставить цифровое перечисление 1), 2), 3)... (уровень level=0, 1, 2...)."""
+        return add_digit_list(self, items, level=level, auto_punctuate=auto_punctuate)
 
-    def add_nested_digit_list(self, items: Sequence[TextContent], *, auto_punctuate: bool = False) -> list:
-        """Вставить вложенное цифровое перечисление 1), 2), 3)... (2-й уровень, отступ 1.75 см)."""
-        return add_nested_digit_list(self, items, auto_punctuate=auto_punctuate)
-
-    def add_bibliography(self, items: Sequence[TextContent]) -> list:
+    def add_bibliography(self, items: Sequence[TextContent], *, level: int = 0) -> list:
         """Вставить список использованных источников (1., 2., 3.)."""
-        return add_bibliography(self, items)
+        return add_bibliography(self, items, level=level)
 
     def add_toc(self, levels: str = "1-4", *, heading: str | None = "СОДЕРЖАНИЕ"):
         """Вставить автособираемое оглавление Word (TOC)."""

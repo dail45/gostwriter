@@ -21,13 +21,14 @@ verify_dotx_with_word(dotx_path) -> tuple[int, int, tuple[float, float, float, f
 - `StandardPreset`: `GOST_732_2017` (`"gost_732_2017"`), `VKR_DIK_2018` (`"vkr"`)
 - `DashStyle`: `EM_DASH` (`"—"`, default), `EN_DASH` (`"–"`)
 - `PageNumberPosition`: `BOTTOM_CENTER`, `TOP_CENTER`, `TOP_WITH_CODE`
-- `ListKind`: `DASH`, `LETTER`, `DIGIT`, `DIGIT_NESTED`, `BIBLIOGRAPHY`
+- `ListKind`: `DASH`, `LETTER`, `DIGIT`, `BIBLIOGRAPHY`
+- `NestedListIndentMode`: `ZERO` (`"zero"`, default), `STAIRCASE` (`"staircase"`)
 - `AppendixStatus`: `MANDATORY` (`"обязательное"`), `RECOMMENDED` (`"рекомендуемое"`), `INFORMATIVE` (`"справочное"`)
 - `CharacterStyle`: `INLINE_CODE`, `LETTER_SPACED`, `TERM_BOLD`
-- `ParagraphStyle` (34 styles):
+- `ParagraphStyle` (33 styles):
   `NORMAL`, `NO_INDENT`,
   `HEADING_1`..`HEADING_9`, `POINT`, `HEADING_UNNUMBERED`, `HEADING_NO_TOC`,
-  `LIST_DASH`, `LIST_ALPHA`, `LIST_DIGIT`, `LIST_DIGIT_NESTED`, `BIBLIOGRAPHY`,
+  `LIST_DASH`, `LIST_ALPHA`, `LIST_DIGIT`, `BIBLIOGRAPHY`,
   `TABLE_BODY`, `TABLE_HEADER`, `TABLE_CAPTION`,
   `FIGURE`, `FIGURE_CAPTION`,
   `FORMULA`, `EXPLICATION`, `NOTE`, `EXAMPLE`, `CODE_BLOCK`,
@@ -51,13 +52,12 @@ add_point(doc, content)  # ParagraphStyle.POINT
 ## Lists
 
 ```python
-add_list(doc, items, kind=ListKind.DASH, *, auto_punctuate=False,
+add_list(doc, items, kind=ListKind.DASH, *, level=0, auto_punctuate=False,
          punct_separator=";", punct_end=".", strict_gost_letters=True)
-add_dash_list(doc, items, **kwargs)
-add_letter_list(doc, items, **kwargs)
-add_digit_list(doc, items, **kwargs)         # 1.25 cm indent
-add_nested_digit_list(doc, items, **kwargs)  # 1.75 cm indent (inside letter/digit item)
-add_bibliography(doc, items)
+add_dash_list(doc, items, *, level=0, **kwargs)
+add_letter_list(doc, items, *, level=0, **kwargs)
+add_digit_list(doc, items, *, level=0, **kwargs)         # level=0 (1.25 cm), level=1 (1.75 cm)
+add_bibliography(doc, items, *, level=0)
 ```
 
 ## Tables, Figures, Formulas, Blocks, Footnotes

@@ -99,7 +99,7 @@ doc.add_footnote(p, "В пресете ГОСТ 7.32-2017 сноска офор�
 
 doc.add_dash_list(["первый элемент перечисления", "второй элемент"], auto_punctuate=True)
 doc.add_digit_list(["пункт с отступом 1,25 см", "следующий пункт с подпунктами:"], auto_punctuate=True)
-doc.add_nested_digit_list(["вложенный пункт с отступом 1,75 см"])
+doc.add_digit_list(["вложенный пункт с отступом 1,75 см"], level=1)
 
 # headers — список строк шапки; сумма ширин граф <= 165.0 мм для ГОСТ 7.32-2017
 doc.add_table(

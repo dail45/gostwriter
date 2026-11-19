@@ -54,7 +54,6 @@ from .lists import (
     add_digit_list,
     add_letter_list,
     add_list,
-    add_nested_digit_list,
 )
 from .media import add_figure
 from .nir_elements import (
@@ -103,7 +102,6 @@ __all__ = [
     "add_heading",
     "add_letter_list",
     "add_list",
-    "add_nested_digit_list",
     "add_nir_abbreviations",
     "add_nir_abstract",
     "add_nir_combined_terms_and_abbreviations",

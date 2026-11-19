@@ -16,7 +16,6 @@ from gostwriter import (
     add_formula,
     add_heading,
     add_letter_list,
-    add_nested_digit_list,
     add_note,
     add_point,
     add_table,
@@ -361,17 +360,17 @@ def build_gost732_main_sections(doc) -> None:
         "второй вариант на одном уровне с буквенными и тире-списками;",
         "третий вариант, завершающий перечень.",
     ])
-    add_text(doc, "Пример 4 — Двухуровневое перечисление (стиль «Перечисление (дефис)» + «Перечисление (влож. цифра)» 1,75 см):")
+    add_text(doc, "Пример 4 — Двухуровневое перечисление (стиль «Перечисление (дефис)» + «Перечисление (цифра)» с level=1):")
     add_dash_list(doc, ["в машиностроении:"])
-    add_nested_digit_list(doc, [
+    add_digit_list(doc, [
         "для очистки отливок от формовочной смеси;",
         "для очистки лопаток турбин авиационных двигателей;",
-    ])
+    ], level=1)
     add_dash_list(doc, ["в ремонте техники:"])
-    add_nested_digit_list(doc, [
+    add_digit_list(doc, [
         "устранение наслоений на внутренних стенках труб;",
         "очистка каналов и отверстий небольшого диаметра от грязи.",
-    ])
+    ], level=1)
 
     add_heading(doc, "Иллюстрации и таблицы", level=2)
     add_point(

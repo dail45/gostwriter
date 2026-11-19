@@ -2,16 +2,38 @@
 
 from enum import StrEnum
 
-# 25 допустимых строчных русских букв для перечислений по п. 6.4.6 ГОСТ 7.32-2017
-# (исключены: ё, з, й, о, ч, ъ, ы, ь).
-GOST_RU_LETTERS_LOWER: tuple[str, ...] = tuple("абвгдежиклмнопрстуфхцшщэюя".replace("о", ""))
-
 # 25 допустимых прописных русских букв для обозначения приложений по п. 6.17.4 ГОСТ 7.32-2017
 # (исключены: Ё, З, Й, О, Ч, Ъ, Ы, Ь).
-GOST_RU_LETTERS_UPPER: tuple[str, ...] = tuple(ch.upper() for ch in GOST_RU_LETTERS_LOWER)
+GOST_RU_LETTERS_UPPER: tuple[str, ...] = tuple("АБВГДЕЖИКЛМНОПРСТУФХЦШЩЭЮЯ")
 
 # 24 допустимые латинские буквы для приложений по п. 6.17.4 (исключены: I, O).
 GOST_LATIN_LETTERS_UPPER: tuple[str, ...] = tuple("ABCDEFGHJKLMNPQRSTUVWXYZ")
+
+
+class NestedListIndentMode(StrEnum):
+    """Режим отступов для вложенных уровней списков (ilvl >= 1)."""
+
+    # Вариант А (по умолчанию, ГОСТ 7.32-2017):
+    # переносы всех строк выровнены по левому полю (left=0),
+    # вложенность задаётся увеличением красной строки (firstLine).
+    ZERO = "zero"
+
+    # Вариант Б («лесенка»):
+    # каждый уровень сдвигает левую границу блока (left),
+    # красная строка остаётся стандартной (1.25 см от нового left).
+    STAIRCASE = "staircase"
+
+    @classmethod
+    def parse(cls, value: "str | NestedListIndentMode") -> "NestedListIndentMode":
+        """Преобразовать строку в NestedListIndentMode."""
+        if isinstance(value, cls):
+            return value
+        norm = str(value).strip().lower().replace("-", "_")
+        if norm in {"zero", "a", "var_a", "variant_a", "gost"}:
+            return cls.ZERO
+        if norm in {"staircase", "b", "var_b", "variant_b", "ladder"}:
+            return cls.STAIRCASE
+        return cls(norm)
 
 
 class DashStyle(StrEnum):
@@ -69,7 +91,6 @@ class ListKind(StrEnum):
     DASH = "dash"
     LETTER = "letter"
     DIGIT = "digit"
-    DIGIT_NESTED = "digit_nested"
     BIBLIOGRAPHY = "bibliography"
 
 
@@ -124,7 +145,6 @@ class ParagraphStyle(StrEnum):
     LIST_DASH = "Перечисление (дефис)"
     LIST_ALPHA = "Перечисление (буква)"
     LIST_DIGIT = "Перечисление (цифра)"
-    LIST_DIGIT_NESTED = "Перечисление (влож. цифра)"
     FIGURE = "Рисунок"
     FIGURE_CAPTION = "Рисунок (подпись)"
     FORMULA = "Формула"
@@ -186,7 +206,6 @@ PARAGRAPH_STYLE_IDS: dict[ParagraphStyle, str] = {
     ParagraphStyle.LIST_DASH: "GostListDash",
     ParagraphStyle.LIST_ALPHA: "GostListAlpha",
     ParagraphStyle.LIST_DIGIT: "GostListDigit",
-    ParagraphStyle.LIST_DIGIT_NESTED: "GostListDigitNested",
     ParagraphStyle.FIGURE: "GostFig",
     ParagraphStyle.FIGURE_CAPTION: "GostFigCap",
     ParagraphStyle.FORMULA: "GostFormula",

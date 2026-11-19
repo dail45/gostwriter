@@ -68,7 +68,7 @@ def set_lang(rPr, val: str = "ru-RU") -> None:
 
 def set_sz(rPr, pt: float) -> None:
     """Задать кегль в пунктах (внутри OOXML в половинах пункта)."""
-    val = str(int(round(pt * 2)))
+    val = str(round(pt * 2))
     for tag in ("w:sz", "w:szCs"):
         el = rPr.find(qn(tag))
         if el is None:
@@ -111,21 +111,18 @@ def set_outline_lvl(pPr, lvl: int) -> None:
 
 
 def set_numpr(pPr, num_id: int, ilvl: int = 0) -> None:
-    """Привязать абзац к конкретному экземпляру нумерации Word."""
+    """Привязать абзац или стиль к конкретному экземпляру нумерации Word (ilvl строго перед numId)."""
     numPr = pPr.find(qn("w:numPr"))
-    if numPr is None:
-        numPr = OxmlElement("w:numPr")
-        pPr.append(numPr)
-    ilvl_el = numPr.find(qn("w:ilvl"))
-    if ilvl_el is None:
-        ilvl_el = OxmlElement("w:ilvl")
-        numPr.append(ilvl_el)
+    if numPr is not None:
+        pPr.remove(numPr)
+    numPr = OxmlElement("w:numPr")
+    ilvl_el = OxmlElement("w:ilvl")
     ilvl_el.set(qn("w:val"), str(ilvl))
-    numId_el = numPr.find(qn("w:numId"))
-    if numId_el is None:
-        numId_el = OxmlElement("w:numId")
-        numPr.append(numId_el)
+    numPr.append(ilvl_el)
+    numId_el = OxmlElement("w:numId")
     numId_el.set(qn("w:val"), str(num_id))
+    numPr.append(numId_el)
+    pPr.append(numPr)
     order_ppr(pPr)
 
 

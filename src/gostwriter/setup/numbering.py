@@ -7,7 +7,7 @@ from enum import IntEnum
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
-from ..config import StyleConfig, cm_to_dxa
+from ..config import StyleConfig, cm_to_dxa, list_level_indent_dxa
 from ..enums import BuiltinParagraphStyle, ParagraphStyle
 from .xml_utils import set_fonts
 
@@ -20,8 +20,8 @@ class AbstractNumId(IntEnum):
     LIST_DASH = 3
     LIST_ALPHA = 4
     LIST_DIGIT = 5
-    LIST_DIGIT_NESTED = 6
     BIBLIOGRAPHY = 7
+    LIST_DECIMAL_PAREN = 5
 
 
 def _make_lvl(
@@ -117,7 +117,6 @@ def _desired_schemes(doc, cfg: StyleConfig):
             return fallback
 
     first_line_dxa = cfg.first_line_dxa
-    nested_dxa = cfg.nested_list_dxa
     h1_first_line_dxa = cm_to_dxa(cfg.h1_first_line_cm)
     h1_jc = "center" if cfg.h1_align_center else "left"
 
@@ -184,69 +183,55 @@ def _desired_schemes(doc, cfg: StyleConfig):
         (
             AbstractNumId.LIST_DASH,
             (_sid(ParagraphStyle.LIST_DASH.value, ParagraphStyle.LIST_DASH.style_id), "VkrListDash"),
-            "singleLevel",
+            "multilevel",
             [
                 _make_lvl(
-                    0,
+                    lv,
                     "bullet",
                     cfg.dash_char,
                     suff="space",
-                    left=0,
-                    first_line=first_line_dxa,
+                    left=list_level_indent_dxa(cfg, lv)[0],
+                    first_line=list_level_indent_dxa(cfg, lv)[1],
                     font_name=cfg.font_body,
-                    p_style=_sid(ParagraphStyle.LIST_DASH.value, ParagraphStyle.LIST_DASH.style_id),
+                    p_style=None,
                 )
+                for lv in range(3)
             ],
         ),
         (
             AbstractNumId.LIST_ALPHA,
             (_sid(ParagraphStyle.LIST_ALPHA.value, ParagraphStyle.LIST_ALPHA.style_id), "VkrListAlpha"),
-            "singleLevel",
+            "multilevel",
             [
                 _make_lvl(
-                    0,
+                    lv,
                     "russianLower",
-                    "%1)",
+                    f"%{lv + 1})",
                     suff="space",
-                    left=0,
-                    first_line=first_line_dxa,
+                    left=list_level_indent_dxa(cfg, lv)[0],
+                    first_line=list_level_indent_dxa(cfg, lv)[1],
                     font_name=cfg.font_body,
-                    p_style=_sid(ParagraphStyle.LIST_ALPHA.value, ParagraphStyle.LIST_ALPHA.style_id),
+                    p_style=None,
                 )
+                for lv in range(3)
             ],
         ),
         (
             AbstractNumId.LIST_DIGIT,
             (_sid(ParagraphStyle.LIST_DIGIT.value, ParagraphStyle.LIST_DIGIT.style_id),),
-            "singleLevel",
+            "multilevel",
             [
                 _make_lvl(
-                    0,
+                    lv,
                     "decimal",
-                    "%1)",
+                    f"%{lv + 1})",
                     suff="space",
-                    left=0,
-                    first_line=first_line_dxa,
+                    left=list_level_indent_dxa(cfg, lv)[0],
+                    first_line=list_level_indent_dxa(cfg, lv)[1],
                     font_name=cfg.font_body,
-                    p_style=_sid(ParagraphStyle.LIST_DIGIT.value, ParagraphStyle.LIST_DIGIT.style_id),
+                    p_style=None,
                 )
-            ],
-        ),
-        (
-            AbstractNumId.LIST_DIGIT_NESTED,
-            (_sid(ParagraphStyle.LIST_DIGIT_NESTED.value, ParagraphStyle.LIST_DIGIT_NESTED.style_id), "VkrListDigit"),
-            "singleLevel",
-            [
-                _make_lvl(
-                    0,
-                    "decimal",
-                    "%1)",
-                    suff="space",
-                    left=0,
-                    first_line=nested_dxa,
-                    font_name=cfg.font_body,
-                    p_style=_sid(ParagraphStyle.LIST_DIGIT_NESTED.value, ParagraphStyle.LIST_DIGIT_NESTED.style_id),
-                )
+                for lv in range(3)
             ],
         ),
         (
@@ -337,6 +322,27 @@ def setup_numbering(
             ab_val = int(ab_el.get(qn("w:val")))
             existing_nums_by_abs.setdefault(ab_val, nid)
 
+    # Карта привязки стилей к abstractNumId через numPr в styles.xml (для стилей без pStyle в abstractNum)
+    existing_styles_num_map: dict[str, int] = {}
+    if hasattr(doc, "styles") and hasattr(doc.styles, "_element"):
+        for st in doc.styles._element.findall(f".//{qn('w:style')}"):
+            sid = st.get(qn("w:styleId"))
+            pPr = st.find(qn("w:pPr"))
+            if pPr is not None:
+                numPr = pPr.find(qn("w:numPr"))
+                if numPr is not None:
+                    numId_el = numPr.find(qn("w:numId"))
+                    if numId_el is not None:
+                        raw_n = numId_el.get(qn("w:val"))
+                        if raw_n:
+                            nid_val = int(raw_n)
+                            for num_el in numbering.findall(qn("w:num")):
+                                if num_el.get(qn("w:numId")) == str(nid_val):
+                                    ab_el = num_el.find(qn("w:abstractNumId"))
+                                    if ab_el is not None and ab_el.get(qn("w:val")):
+                                        existing_styles_num_map[sid] = int(ab_el.get(qn("w:val")))
+                                        break
+
     next_abs_id = max(existing_abs_by_id.keys(), default=0) + 1
     next_num_id = max(used_num_ids, default=0) + 1
 
@@ -349,6 +355,20 @@ def setup_numbering(
             if ps_id in existing_abs_by_pstyle:
                 matched_aid = existing_abs_by_pstyle[ps_id]
                 break
+            if ps_id in existing_styles_num_map:
+                matched_aid = existing_styles_num_map[ps_id]
+                break
+
+        if matched_aid is None and int(kind) in existing_abs_by_id:
+            cand_abs = existing_abs_by_id[int(kind)]
+            cand_fmt = [nf.get(qn("w:val")) for nf in cand_abs.findall(f".//{qn('w:numFmt')}")]
+            scheme_fmt = [
+                lvl.find(qn("w:numFmt")).get(qn("w:val"))
+                for lvl in levels
+                if lvl.find(qn("w:numFmt")) is not None
+            ]
+            if cand_fmt and scheme_fmt and cand_fmt[0] == scheme_fmt[0]:
+                matched_aid = int(kind)
 
         if matched_aid is not None:
             if update_existing_ours:

@@ -14,6 +14,7 @@ from docx.shared import Mm, Pt, RGBColor
 from lxml import etree
 
 from gostwriter import (
+    AbstractNumId,
     AppendixStatus,
     ApprovalBlock,
     CharacterStyle,
@@ -22,6 +23,7 @@ from gostwriter import (
     ExecutorEntry,
     FootnoteManager,
     ListKind,
+    NestedListIndentMode,
     NirAbstractData,
     NirTitlePageData,
     PageNumberPosition,
@@ -40,7 +42,6 @@ from gostwriter import (
     add_heading,
     add_letter_list,
     add_list,
-    add_nested_digit_list,
     add_nir_abbreviations,
     add_nir_abstract,
     add_nir_terms,
@@ -85,20 +86,17 @@ def _qn(local: str) -> str:
 
 
 class TestTask0DigitLists(unittest.TestCase):
-    """Проверка Задачи 0: обычное цифровое (1,25 см) и вложенное цифровое (1,75 см) перечисления."""
+    """Проверка многоуровневого цифрового перечисления (level=0 и level=1)."""
 
-    def test_both_digit_list_styles_and_numbering_exist(self) -> None:
+    def test_multilevel_digit_lists(self) -> None:
         doc = create_document(StandardPreset.VKR_DIK_2018)
         raw = doc.raw_doc
 
-        s_plain = raw.styles[ParagraphStyle.LIST_DIGIT.value]
-        s_nested = raw.styles[ParagraphStyle.LIST_DIGIT_NESTED.value]
+        self.assertIn(ParagraphStyle.LIST_DIGIT.value, [s.name for s in raw.styles])
+        self.assertNotIn("Перечисление (влож. цифра)", [s.name for s in raw.styles])
 
-        self.assertAlmostEqual(s_plain.paragraph_format.first_line_indent.cm, 1.25, places=2)
-        self.assertAlmostEqual(s_nested.paragraph_format.first_line_indent.cm, 1.75, places=2)
-
-        doc.add_digit_list(["Первый", "Второй"])
-        doc.add_nested_digit_list(["Вложенный 1", "Вложенный 2"])
+        doc.add_digit_list(["Первый", "Второй"], level=0)
+        doc.add_digit_list(["Вложенный 1", "Вложенный 2"], level=1)
         doc.add_digit_list(["Новый список"])
 
         numbering_el = raw.part.numbering_part.numbering_definitions._numbering
@@ -168,9 +166,15 @@ class TestTask03LibraryApiAndEnums(unittest.TestCase):
 
         # Проверка защиты от запрещённых букв (ё, з, й, о, ч, ъ, ы, ь) при >7 элементах
         letter_ps = add_list(doc, [f"элемент {i}" for i in range(1, 10)], kind=ListKind.LETTER)
-        self.assertTrue(letter_ps[6].text.startswith("ж) "))
-        self.assertTrue(letter_ps[7].text.startswith("и) "))
-        self.assertTrue(letter_ps[8].text.startswith("к) "))
+        self.assertEqual(letter_ps[6].text, "элемент 7")
+        self.assertEqual(letter_ps[7].text, "элемент 8")
+        self.assertEqual(letter_ps[8].text, "элемент 9")
+        self.assertFalse(letter_ps[6].text.startswith("ж) "))
+        self.assertFalse(letter_ps[7].text.startswith("и) "))
+        self.assertFalse(letter_ps[8].text.startswith("к) "))
+        nid_zh = int(letter_ps[6]._p.find(f".//{_qn('numId')}").get(_qn("val")))
+        nid_i = int(letter_ps[7]._p.find(f".//{_qn('numId')}").get(_qn("val")))
+        self.assertNotEqual(nid_zh, nid_i)
 
         bib_ps = add_bibliography(doc, ["Источник 1"])
         self.assertEqual(bib_ps[0].style.name, ParagraphStyle.BIBLIOGRAPHY.value)
@@ -183,7 +187,7 @@ class TestTask03LibraryApiAndEnums(unittest.TestCase):
         self.assertAlmostEqual(doc_gost.config.body_width_mm, 165.0)
 
         quick_styles = [s for s in doc_gost.raw_doc.styles if s.quick_style]
-        self.assertEqual(len(quick_styles), 37)
+        self.assertEqual(len(quick_styles), 36)
 
         f_vkr = doc_vkr.raw_doc.styles[ParagraphStyle.FORMULA.value]
         f_gost = doc_gost.raw_doc.styles[ParagraphStyle.FORMULA.value]
@@ -650,6 +654,441 @@ class TestEditingAndConversion(unittest.TestCase):
             self.assertAlmostEqual(back_raw.sections[0].right_margin.mm, 15.0, delta=0.5)
             with zipfile.ZipFile(back_path, "r") as zf:
                 self.assertNotIn(">)<", zf.read("word/footnotes.xml").decode("utf-8"))
+
+
+
+class TestLetterListNativeNumbering(unittest.TestCase):
+    """Проверка нативной нумерации Word для буквенных списков по п. 6.4.6 ГОСТ 7.32-2017."""
+
+    def _inspect_list_numbering(self, doc, paragraphs):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "list_test.docx"
+            doc.save(out_path)
+
+            with zipfile.ZipFile(out_path, "r") as zf:
+                num_xml = etree.fromstring(zf.read("word/numbering.xml"))
+            self.assertIsNotNone(num_xml)
+
+            # Парсим abstractNum: abstractNumId -> {numFmt, lvlText}
+            abstract_nums = {}
+            for abs_el in num_xml.findall(_qn("abstractNum")):
+                abs_id = int(abs_el.get(_qn("abstractNumId")))
+                lvl0 = abs_el.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='0']")
+                if lvl0 is None:
+                    lvl0 = abs_el.find(_qn("lvl"))
+                num_fmt = lvl0.find(_qn("numFmt")).get(_qn("val")) if lvl0.find(_qn("numFmt")) is not None else None
+                lvl_text = lvl0.find(_qn("lvlText")).get(_qn("val")) if lvl0.find(_qn("lvlText")) is not None else None
+                abstract_nums[abs_id] = {"numFmt": num_fmt, "lvlText": lvl_text}
+
+            # Парсим num: numId -> {abstractNumId, startOverride, numFmt, lvlText}
+            nums = {}
+            for num_el in num_xml.findall(_qn("num")):
+                nid = int(num_el.get(_qn("numId")))
+                abs_ref = int(num_el.find(_qn("abstractNumId")).get(_qn("val")))
+                so_el = num_el.find(f".//{_qn('startOverride')}")
+                start_override = int(so_el.get(_qn("val"))) if so_el is not None else None
+                nums[nid] = {
+                    "abstractNumId": abs_ref,
+                    "startOverride": start_override,
+                    "numFmt": abstract_nums.get(abs_ref, {}).get("numFmt"),
+                    "lvlText": abstract_nums.get(abs_ref, {}).get("lvlText"),
+                }
+
+            # Собираем numId из paragraphs
+            para_num_ids = []
+            for p in paragraphs:
+                num_pr = p._p.find(f".//{_qn('numPr')}")
+                self.assertIsNotNone(num_pr, "У абзаца списка отсутствует w:numPr")
+                num_id_el = num_pr.find(_qn("numId"))
+                self.assertIsNotNone(num_id_el, "У w:numPr отсутствует w:numId")
+                para_num_ids.append(int(num_id_el.get(_qn("val"))))
+
+            unique_num_ids = list(dict.fromkeys(para_num_ids))
+            start_overrides = [nums[nid]["startOverride"] for nid in unique_num_ids]
+            segment_sizes = [para_num_ids.count(nid) for nid in unique_num_ids]
+
+            return {
+                "para_num_ids": para_num_ids,
+                "unique_num_ids": unique_num_ids,
+                "nums": nums,
+                "start_overrides": start_overrides,
+                "segment_sizes": segment_sizes,
+            }
+
+    def test_strict_gost_letters_7_items(self) -> None:
+        doc = create_document(StandardPreset.GOST_732_2017)
+        items = [f"элемент {i}" for i in range(1, 8)]
+        ps = add_letter_list(doc, items, strict_gost_letters=True)
+        self.assertEqual(len(ps), 7)
+
+        info = self._inspect_list_numbering(doc, ps)
+        self.assertEqual(len(info["unique_num_ids"]), 1)
+        self.assertEqual(info["start_overrides"], [1])
+        self.assertEqual(info["segment_sizes"], [7])
+
+        for p in ps:
+            self.assertFalse(p.text.startswith(("а) ", "и) ")))
+            nid = int(p._p.find(f".//{_qn('numId')}").get(_qn("val")))
+            self.assertGreater(nid, 0)
+            self.assertEqual(info["nums"][nid]["numFmt"], "russianLower")
+            self.assertEqual(info["nums"][nid]["lvlText"], "%1)")
+
+    def test_strict_gost_letters_8_items(self) -> None:
+        doc = create_document(StandardPreset.GOST_732_2017)
+        items = [f"элемент {i}" for i in range(1, 9)]
+        ps = add_letter_list(doc, items, strict_gost_letters=True)
+        self.assertEqual(len(ps), 8)
+
+        info = self._inspect_list_numbering(doc, ps)
+        self.assertEqual(len(info["unique_num_ids"]), 2)
+        self.assertEqual(info["start_overrides"], [1, 9])
+        self.assertEqual(info["segment_sizes"], [7, 1])
+
+        # Элементы 0..6 на первом numId, элемент 7 на втором
+        nid1, nid2 = info["unique_num_ids"]
+        for p in ps[:7]:
+            self.assertEqual(int(p._p.find(f".//{_qn('numId')}").get(_qn("val"))), nid1)
+            self.assertFalse(p.text.startswith(("а) ", "ж) ")))
+            self.assertEqual(info["nums"][nid1]["numFmt"], "russianLower")
+        self.assertEqual(int(ps[7]._p.find(f".//{_qn('numId')}").get(_qn("val"))), nid2)
+        self.assertFalse(ps[7].text.startswith(("и) ", "з) ")))
+        self.assertEqual(info["nums"][nid2]["numFmt"], "russianLower")
+
+    def test_strict_gost_letters_25_items(self) -> None:
+        doc = create_document(StandardPreset.GOST_732_2017)
+        items = [f"элемент {i}" for i in range(1, 26)]
+        ps = add_letter_list(doc, items, strict_gost_letters=True)
+        self.assertEqual(len(ps), 25)
+
+        info = self._inspect_list_numbering(doc, ps)
+        self.assertEqual(len(info["unique_num_ids"]), 5)
+        self.assertEqual(info["start_overrides"], [1, 9, 15, 24, 27])
+        self.assertEqual(info["segment_sizes"], [7, 5, 8, 2, 3])
+
+        for p in ps:
+            self.assertFalse(p.text.startswith(("а) ", "и) ")))
+            nid = int(p._p.find(f".//{_qn('numId')}").get(_qn("val")))
+            self.assertGreater(nid, 0)
+            self.assertEqual(info["nums"][nid]["numFmt"], "russianLower")
+            self.assertEqual(info["nums"][nid]["lvlText"], "%1)")
+
+    def test_strict_gost_letters_26_and_30_items_switches_to_decimal(self) -> None:
+        for count in (26, 30):
+            doc = create_document(StandardPreset.GOST_732_2017)
+            items = [f"пункт {i}" for i in range(1, count + 1)]
+            ps = add_letter_list(doc, items, strict_gost_letters=True)
+            self.assertEqual(len(ps), count)
+
+            info = self._inspect_list_numbering(doc, ps)
+            self.assertEqual(len(info["unique_num_ids"]), 1)
+            self.assertEqual(info["start_overrides"], [1])
+            self.assertEqual(info["segment_sizes"], [count])
+
+            common_nid = info["unique_num_ids"][0]
+            self.assertGreater(common_nid, 0)
+            self.assertEqual(info["nums"][common_nid]["numFmt"], "decimal")
+            self.assertEqual(info["nums"][common_nid]["lvlText"], "%1)")
+
+            for p in ps:
+                self.assertEqual(int(p._p.find(f".//{_qn('numId')}").get(_qn("val"))), common_nid)
+                self.assertFalse(p.text.startswith(("1) ", "а) ")))
+
+    def test_strict_gost_letters_false_keeps_single_russian_lower(self) -> None:
+        for count in (8, 30):
+            doc = create_document(StandardPreset.GOST_732_2017)
+            items = [f"пункт {i}" for i in range(1, count + 1)]
+            ps = add_letter_list(doc, items, strict_gost_letters=False)
+            self.assertEqual(len(ps), count)
+
+            info = self._inspect_list_numbering(doc, ps)
+            self.assertEqual(len(info["unique_num_ids"]), 1)
+            self.assertEqual(info["start_overrides"], [1])
+            self.assertEqual(info["segment_sizes"], [count])
+
+            common_nid = info["unique_num_ids"][0]
+            self.assertGreater(common_nid, 0)
+            self.assertEqual(info["nums"][common_nid]["numFmt"], "russianLower")
+            self.assertEqual(info["nums"][common_nid]["lvlText"], "%1)")
+
+            for p in ps:
+                self.assertEqual(int(p._p.find(f".//{_qn('numId')}").get(_qn("val"))), common_nid)
+                self.assertFalse(p.text.startswith(("а) ", "1) ")))
+
+
+
+class TestMultilevelListsAndIndents(unittest.TestCase):
+    """Проверка нативной многоуровневой нумерации Word и режимов отступов (ZERO / STAIRCASE)."""
+
+    def test_multilevel_schemes_structure_and_no_pstyle(self) -> None:
+        doc = create_document(StandardPreset.GOST_732_2017)
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "multilevel_test.docx"
+            doc.save(out_path)
+
+            with zipfile.ZipFile(out_path, "r") as zf:
+                num_xml = etree.fromstring(zf.read("word/numbering.xml"))
+            self.assertIsNotNone(num_xml)
+
+            # Проверяем abstractNum для LIST_DASH (3), LIST_ALPHA (4), LIST_DIGIT (5)
+            abs_by_id = {int(el.get(_qn("abstractNumId"))): el for el in num_xml.findall(_qn("abstractNum"))}
+            self.assertIn(3, abs_by_id)
+            self.assertIn(4, abs_by_id)
+            self.assertIn(5, abs_by_id)
+
+            for aid, expected_fmt in ((3, "bullet"), (4, "russianLower"), (5, "decimal")):
+                abs_el = abs_by_id[aid]
+                mlt = abs_el.find(_qn("multiLevelType"))
+                self.assertIsNotNone(mlt)
+                self.assertEqual(mlt.get(_qn("val")), "multilevel")
+
+                lvls = abs_el.findall(_qn("lvl"))
+                self.assertGreaterEqual(len(lvls), 2)
+                for lvl in lvls:
+                    ilvl = int(lvl.get(_qn("ilvl")))
+                    # Требование: убери pStyle из всех w:lvl
+                    self.assertIsNone(lvl.find(_qn("pStyle")), f"w:pStyle найден внутри abstractNum {aid} ilvl {ilvl}")
+                    # Требование: suff = space на каждом уровне
+                    suff = lvl.find(_qn("suff"))
+                    self.assertIsNotNone(suff)
+                    self.assertEqual(suff.get(_qn("val")), "space")
+
+                    nf = lvl.find(_qn("numFmt"))
+                    self.assertEqual(nf.get(_qn("val")), expected_fmt)
+
+                    # Требование: плейсхолдер %1), %2) для нумерованных
+                    lt = lvl.find(_qn("lvlText")).get(_qn("val"))
+                    if expected_fmt == "bullet":
+                        self.assertEqual(lt, doc.config.dash_char)
+                    else:
+                        self.assertEqual(lt, f"%{ilvl + 1})")
+
+    def test_indent_modes_zero_and_staircase(self) -> None:
+        # Вариант А (дефолт ZERO): ilvl=0 -> (0, 709), ilvl=1 -> (0, 992)
+        doc_zero = create_document(StandardPreset.GOST_732_2017)
+        self.assertEqual(doc_zero.config.nested_list_indent_mode, NestedListIndentMode.ZERO)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_zero = Path(tmp) / "zero.docx"
+            doc_zero.save(p_zero)
+            with zipfile.ZipFile(p_zero, "r") as zf:
+                num_zero = etree.fromstring(zf.read("word/numbering.xml"))
+            abs_dig_zero = next(el for el in num_zero.findall(_qn("abstractNum")) if int(el.get(_qn("abstractNumId"))) == 5)
+            lvl0_ind = abs_dig_zero.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='0']/{_qn('pPr')}/{_qn('ind')}")
+            lvl1_ind = abs_dig_zero.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='1']/{_qn('pPr')}/{_qn('ind')}")
+            self.assertEqual(int(lvl0_ind.get(_qn("left"))), 0)
+            self.assertEqual(int(lvl0_ind.get(_qn("firstLine"))), 709)
+            self.assertEqual(int(lvl1_ind.get(_qn("left"))), 0)
+            self.assertEqual(int(lvl1_ind.get(_qn("firstLine"))), 992)
+
+            # Вариант Б (STAIRCASE): ilvl=0 -> (0, 709), ilvl=1 -> (709, 709)
+            doc_stair = create_document(
+                StandardPreset.GOST_732_2017,
+                nested_list_indent_mode=NestedListIndentMode.STAIRCASE,
+            )
+            p_stair = Path(tmp) / "stair.docx"
+            doc_stair.save(p_stair)
+            with zipfile.ZipFile(p_stair, "r") as zf:
+                num_stair = etree.fromstring(zf.read("word/numbering.xml"))
+            abs_dig_stair = next(el for el in num_stair.findall(_qn("abstractNum")) if int(el.get(_qn("abstractNumId"))) == 5)
+            lvl0_s_ind = abs_dig_stair.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='0']/{_qn('pPr')}/{_qn('ind')}")
+            lvl1_s_ind = abs_dig_stair.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='1']/{_qn('pPr')}/{_qn('ind')}")
+            self.assertEqual(int(lvl0_s_ind.get(_qn("left"))), 0)
+            self.assertEqual(int(lvl0_s_ind.get(_qn("firstLine"))), 709)
+            self.assertEqual(int(lvl1_s_ind.get(_qn("left"))), 709)
+            self.assertEqual(int(lvl1_s_ind.get(_qn("firstLine"))), 709)
+
+    def test_styles_xml_and_numbering_xml_cleanliness(self) -> None:
+        doc = create_document(StandardPreset.GOST_732_2017)
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "clean.docx"
+            doc.save(out_path)
+
+            with zipfile.ZipFile(out_path, "r") as zf:
+                styles_xml = etree.fromstring(zf.read("word/styles.xml"))
+                num_xml = etree.fromstring(zf.read("word/numbering.xml"))
+
+            style_ids = [el.get(_qn("styleId")) for el in styles_xml.findall(_qn("style"))]
+            self.assertNotIn("GostListDigitNested", style_ids)
+
+            # Проверяем, что стили списков не содержат w:ind (отступы берутся из numbering.xml)
+            for sid in ("GostListDigit", "GostListAlpha", "GostListDash"):
+                st_el = next(el for el in styles_xml.findall(_qn("style")) if el.get(_qn("styleId")) == sid)
+                pPr = st_el.find(_qn("pPr"))
+                self.assertIsNotNone(pPr)
+                self.assertIsNone(pPr.find(_qn("ind")), f"w:ind обнаружен в стиле {sid}")
+                # При этом в стиле есть привязка numPr к базовому numId
+                self.assertIsNotNone(pPr.find(_qn("numPr")), f"w:numPr отсутствует в стиле {sid}")
+
+            # AbstractNumId = 6 отсутствует в numbering.xml
+            abs_ids = [int(el.get(_qn("abstractNumId"))) for el in num_xml.findall(_qn("abstractNum"))]
+            self.assertNotIn(6, abs_ids)
+
+    def test_empty_document_list_styles_binding_and_restarted_isolation(self) -> None:
+        """Проверка привязки экспресс-стилей к базовым схемам нумерации в пустом документе и изоляции счётчиков."""
+        doc = create_document(StandardPreset.GOST_732_2017)
+        # Пустой инициализированный документ без вызовов add_*_list
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "empty_initialized.docx"
+            doc.save(out_path)
+
+            with zipfile.ZipFile(out_path, "r") as zf:
+                styles_xml = etree.fromstring(zf.read("word/styles.xml"))
+                num_xml = etree.fromstring(zf.read("word/numbering.xml"))
+
+            base_num_ids: dict[str, int] = {}
+            expected_abs_ids = {
+                "GostListDash": int(AbstractNumId.LIST_DASH),
+                "GostListAlpha": int(AbstractNumId.LIST_ALPHA),
+                "GostListDigit": int(AbstractNumId.LIST_DIGIT),
+            }
+
+            for sid, expected_aid in expected_abs_ids.items():
+                st_el = next((el for el in styles_xml.findall(_qn("style")) if el.get(_qn("styleId")) == sid), None)
+                self.assertIsNotNone(st_el, f"Стиль {sid} не найден в styles.xml")
+                pPr = st_el.find(_qn("pPr"))
+                self.assertIsNotNone(pPr, f"pPr отсутствует в стиле {sid}")
+
+                # Ни в одном из трёх стилей в styles.xml нет w:ind
+                self.assertIsNone(pPr.find(_qn("ind")), f"w:ind обнаружен в стиле {sid}")
+
+                # Есть numPr с корректным порядком ilvl перед numId
+                numPr = pPr.find(_qn("numPr"))
+                self.assertIsNotNone(numPr, f"numPr отсутствует в стиле {sid}")
+                children = [c.tag.split("}")[-1] for c in numPr]
+                self.assertEqual(children, ["ilvl", "numId"], f"Порядок тегов в numPr стиля {sid}: {children}")
+
+                ilvl_el = numPr.find(_qn("ilvl"))
+                self.assertEqual(ilvl_el.get(_qn("val")), "0")
+
+                numId_el = numPr.find(_qn("numId"))
+                self.assertIsNotNone(numId_el)
+                x = int(numId_el.get(_qn("val")))
+                self.assertGreater(x, 0, f"numId {x} <= 0 для стиля {sid}")
+                base_num_ids[sid] = x
+
+                # В numbering.xml реально существует w:num w:numId="X"
+                num_el = next((el for el in num_xml.findall(_qn("num")) if int(el.get(_qn("numId"))) == x), None)
+                self.assertIsNotNone(num_el, f"w:num w:numId='{x}' не найден в numbering.xml для стиля {sid}")
+
+                # w:num ссылается на соответствующий abstractNumId
+                ab_ref = num_el.find(_qn("abstractNumId"))
+                self.assertIsNotNone(ab_ref)
+                self.assertEqual(int(ab_ref.get(_qn("val"))), expected_aid)
+
+            # Ни в одном w:lvl списочных схем (LIST_DASH, LIST_ALPHA, LIST_DIGIT) внутри numbering.xml нет w:pStyle
+            for aid in (int(AbstractNumId.LIST_DASH), int(AbstractNumId.LIST_ALPHA), int(AbstractNumId.LIST_DIGIT)):
+                abs_el = next(el for el in num_xml.findall(_qn("abstractNum")) if int(el.get(_qn("abstractNumId"))) == aid)
+                for lvl in abs_el.findall(_qn("lvl")):
+                    self.assertIsNone(lvl.find(_qn("pStyle")), f"w:pStyle обнаружен в w:lvl списочной схемы {aid}")
+
+            # Проверяем, что добавление нескольких списков через Python создаёт отдельные numId,
+            # строго больше базовых, и перезапускает нумерацию с 1) / а)
+            doc_with_lists = create_document(StandardPreset.GOST_732_2017)
+            d_list1 = doc_with_lists.add_digit_list(["Цифра А", "Цифра Б"])
+            d_list2 = doc_with_lists.add_digit_list(["Цифра В", "Цифра Г"])
+            l_list1 = doc_with_lists.add_letter_list(["Буква 1", "Буква 2"])
+
+            nid_d1 = int(d_list1[0]._p.find(f".//{_qn('numId')}").get(_qn("val")))
+            nid_d2 = int(d_list2[0]._p.find(f".//{_qn('numId')}").get(_qn("val")))
+            nid_l1 = int(l_list1[0]._p.find(f".//{_qn('numId')}").get(_qn("val")))
+
+            # Все выделенные numId уникальны между списками и строго больше базовых numId
+            all_base_nids = set(base_num_ids.values())
+            self.assertNotIn(nid_d1, all_base_nids)
+            self.assertNotIn(nid_d2, all_base_nids)
+            self.assertNotIn(nid_l1, all_base_nids)
+            self.assertNotEqual(nid_d1, nid_d2)
+            for dynamic_nid in (nid_d1, nid_d2, nid_l1):
+                self.assertGreater(dynamic_nid, max(all_base_nids))
+
+    def test_add_digit_list_level_1_xml(self) -> None:
+        doc = create_document(StandardPreset.GOST_732_2017)
+        doc.add_digit_list(["Вложенный пункт 1", "Вложенный пункт 2"], level=1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "level1.docx"
+            doc.save(out_path)
+
+            with zipfile.ZipFile(out_path, "r") as zf:
+                doc_xml = etree.fromstring(zf.read("word/document.xml"))
+                num_xml = etree.fromstring(zf.read("word/numbering.xml"))
+
+            # Проверяем w:ilvl="1" в document.xml
+            p_els = [p for p in doc_xml.findall(f".//{_qn('p')}") if "".join(p.itertext()).startswith("Вложенный")]
+            self.assertEqual(len(p_els), 2)
+            nids = []
+            for p_el in p_els:
+                numPr = p_el.find(f".//{_qn('numPr')}")
+                self.assertIsNotNone(numPr)
+                self.assertEqual(numPr.find(_qn("ilvl")).get(_qn("val")), "1")
+                nids.append(int(numPr.find(_qn("numId")).get(_qn("val"))))
+
+            self.assertEqual(nids[0], nids[1])
+            nid = nids[0]
+
+            # Проверяем w:lvlOverride w:ilvl="1" / startOverride="1" в numbering.xml
+            num_el = next(el for el in num_xml.findall(_qn("num")) if int(el.get(_qn("numId"))) == nid)
+            ovr = num_el.find(f".//{_qn('lvlOverride')}")
+            self.assertIsNotNone(ovr)
+            self.assertEqual(ovr.get(_qn("ilvl")), "1")
+            self.assertEqual(ovr.find(_qn("startOverride")).get(_qn("val")), "1")
+
+    def test_combined_nesting_and_counter_isolation(self) -> None:
+        doc = create_document(StandardPreset.GOST_732_2017)
+        let_ps = doc.add_letter_list([f"буква {i}" for i in range(1, 10)], level=0)
+        dash_ps = doc.add_dash_list(["дефис вложенный 1", "дефис вложенный 2"], level=1)
+        dig_ps = doc.add_digit_list(["цифра вложенная 1", "цифра вложенная 2"], level=1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "combined.docx"
+            doc.save(out_path)
+
+            with zipfile.ZipFile(out_path, "r") as zf:
+                num_xml = etree.fromstring(zf.read("word/numbering.xml"))
+            self.assertIsNotNone(num_xml)
+
+            # Буквенный список: 9 элементов -> 2 numId (1-7 на 1-м, 8-9 на 2-м из-за пропуска з)
+            let_nids = [int(p._p.find(f".//{_qn('numId')}").get(_qn("val"))) for p in let_ps]
+            self.assertEqual(len(set(let_nids)), 2)
+            for p in let_ps:
+                self.assertEqual(p._p.find(f".//{_qn('ilvl')}").get(_qn("val")), "0")
+
+            # Вложенные дефисы: ilvl="1"
+            for p in dash_ps:
+                self.assertEqual(p._p.find(f".//{_qn('ilvl')}").get(_qn("val")), "1")
+
+            # Вложенные цифры: ilvl="1", единый numId с startOverride=1
+            dig_nids = [int(p._p.find(f".//{_qn('numId')}").get(_qn("val"))) for p in dig_ps]
+            self.assertEqual(len(set(dig_nids)), 1)
+            for p in dig_ps:
+                self.assertEqual(p._p.find(f".//{_qn('ilvl')}").get(_qn("val")), "1")
+
+    def test_nested_letter_list_overflow_keeps_ilvl_1(self) -> None:
+        doc = create_document(StandardPreset.GOST_732_2017)
+        ps = doc.add_letter_list([f"вложенный {i}" for i in range(1, 27)], level=1, strict_gost_letters=True)
+        self.assertEqual(len(ps), 26)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_path = Path(tmp) / "overflow_level1.docx"
+            doc.save(out_path)
+
+            with zipfile.ZipFile(out_path, "r") as zf:
+                num_xml = etree.fromstring(zf.read("word/numbering.xml"))
+            self.assertIsNotNone(num_xml)
+
+            nids = [int(p._p.find(f".//{_qn('numId')}").get(_qn("val"))) for p in ps]
+            self.assertEqual(len(set(nids)), 1)
+            common_nid = nids[0]
+
+            for p in ps:
+                self.assertEqual(p._p.find(f".//{_qn('ilvl')}").get(_qn("val")), "1")
+
+            num_el = next(el for el in num_xml.findall(_qn("num")) if int(el.get(_qn("numId"))) == common_nid)
+            # Должен указывать на abstractNumId=5 (decimal)
+            self.assertEqual(int(num_el.find(_qn("abstractNumId")).get(_qn("val"))), 5)
+            ovr = num_el.find(f".//{_qn('lvlOverride')}")
+            self.assertEqual(ovr.get(_qn("ilvl")), "1")
+            self.assertEqual(ovr.find(_qn("startOverride")).get(_qn("val")), "1")
 
 
 if __name__ == "__main__":

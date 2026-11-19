@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from .enums import DashStyle, PageNumberPosition, StandardPreset
+from .enums import DashStyle, NestedListIndentMode, PageNumberPosition, StandardPreset
 
 
 def mm_to_dxa(mm: float) -> int:
@@ -18,6 +18,23 @@ def mm_to_dxa(mm: float) -> int:
 def cm_to_dxa(cm: float) -> int:
     """Перевести сантиметры в dxa (twentieths of a point)."""
     return mm_to_dxa(cm * 10.0)
+
+
+def list_level_indent_dxa(cfg: "StyleConfig", ilvl: int) -> tuple[int, int]:
+    """Возвращает (left_dxa, first_line_dxa) для уровня списка ilvl."""
+    base_first_line = cfg.first_line_dxa  # 709 dxa (1.25 см)
+    if ilvl <= 0:
+        return (0, base_first_line)
+
+    if cfg.nested_list_indent_mode is NestedListIndentMode.STAIRCASE:
+        # Вариант Б: перенос 1-го вложенного уровня на 1.25 см, маркер на 2.5 см
+        return (ilvl * base_first_line, base_first_line)
+
+    # Вариант А (дефолт): перенос всегда в 0 см;
+    # для ilvl=1 сохраняем точный cfg.nested_list_dxa (992 dxa / 1.75 см),
+    # для более глубоких уровней прибавляем тот же шаг.
+    step = max(cfg.nested_list_dxa - base_first_line, 0)
+    return (0, cfg.nested_list_dxa + (ilvl - 1) * step)
 
 
 @dataclass
@@ -60,6 +77,7 @@ class StyleConfig:
     line_spacing: float = 1.5
     first_line_cm: float = 1.25
     nested_list_cm: float = 1.75
+    nested_list_indent_mode: NestedListIndentMode = NestedListIndentMode.ZERO
     caption_line_spacing: float = 1.5
 
     # Настройки Word
@@ -102,6 +120,7 @@ class StyleConfig:
         self.dash = DashStyle.parse(self.dash)
         self.range_dash = DashStyle.parse(self.range_dash)
         self.preset = StandardPreset.parse(self.preset)
+        self.nested_list_indent_mode = NestedListIndentMode.parse(self.nested_list_indent_mode)
         if not isinstance(self.page_number_pos, PageNumberPosition):
             self.page_number_pos = PageNumberPosition(self.page_number_pos)
         if self.code_shading_hex == "":
@@ -236,7 +255,7 @@ class StyleConfig:
         cfg = cls.for_preset(chosen_preset)
 
         merged: dict[str, Any] = {}
-        for key in ("dash", "range_dash", "empty_cell_dash"):
+        for key in ("dash", "range_dash", "empty_cell_dash", "nested_list_indent_mode"):
             if key in general:
                 merged[key] = general[key]
 

@@ -31,7 +31,6 @@ from .authoring import (
     add_heading,
     add_letter_list,
     add_list,
-    add_nested_digit_list,
     add_nir_abbreviations,
     add_nir_abstract,
     add_nir_combined_terms_and_abbreviations,
@@ -78,16 +77,16 @@ from .authoring import (
     update_paragraph,
     validate_appendix_code,
 )
-from .config import StyleConfig, cm_to_dxa, load_config, mm_to_dxa
+from .config import StyleConfig, cm_to_dxa, list_level_indent_dxa, load_config, mm_to_dxa
 from .enums import (
     AppendixStatus,
     BuiltinParagraphStyle,
     CharacterStyle,
     DashStyle,
     GOST_LATIN_LETTERS_UPPER,
-    GOST_RU_LETTERS_LOWER,
     GOST_RU_LETTERS_UPPER,
     ListKind,
+    NestedListIndentMode,
     PageNumberPosition,
     ParagraphStyle,
     StandardPreset,
@@ -127,15 +126,16 @@ __all__ = [
     "CharacterStyle",
     "DashStyle",
     "GOST_LATIN_LETTERS_UPPER",
-    "GOST_RU_LETTERS_LOWER",
     "GOST_RU_LETTERS_UPPER",
     "ListKind",
+    "NestedListIndentMode",
     "PageNumberPosition",
     "ParagraphStyle",
     "StandardPreset",
     # Config
     "StyleConfig",
     "cm_to_dxa",
+    "list_level_indent_dxa",
     "load_config",
     "mm_to_dxa",
     # Setup
@@ -179,7 +179,6 @@ __all__ = [
     "add_heading",
     "add_letter_list",
     "add_list",
-    "add_nested_digit_list",
     "add_nir_abbreviations",
     "add_nir_abstract",
     "add_nir_combined_terms_and_abbreviations",

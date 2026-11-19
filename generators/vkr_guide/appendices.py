@@ -11,7 +11,6 @@ from gostwriter import (
     add_dash_list,
     add_figure,
     add_letter_list,
-    add_nested_digit_list,
     add_note,
     add_table,
     add_text,
