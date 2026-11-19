@@ -2,12 +2,12 @@
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![GitHub Repository](https://img.shields.io/badge/GitHub-dail45%2Fgost--writer-181717.svg?logo=github)](https://github.com/dail45/gost-writer)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-dail45%2Fgostwriter-181717.svg?logo=github)](https://github.com/dail45/gostwriter)
 
 **GostWriter** — Python-библиотека (`gostwriter`), набор генераторов эталонных документов и коллекция AI-скиллов для программной вёрстки, неразрушающего редактирования и нормоконтроля документов Microsoft Word (`.docx` и `.dotx`) по **ГОСТ 7.32-2017** (отчёты о НИР) и методическому пособию **ВКР Д. И. Дика (2018)**.
 
 > **Идея названия:** *Ghostwriter* (невидимый соавтор) $\rightarrow$ **GostWriter** (твой персональный помощник, который берёт на себя всю боль ГОСТа, стандартов оформления и нормоконтроля).  
-> **Репозиторий:** [`https://github.com/dail45/gost-writer`](https://github.com/dail45/gost-writer)  
+> **Репозиторий:** [`https://github.com/dail45/gostwriter`](https://github.com/dail45/gostwriter)  
 > **Пакет:** `gost-writer` | **Импорт:** `import gostwriter`
 
 ---
