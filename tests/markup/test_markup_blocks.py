@@ -415,9 +415,8 @@ def test_toc_pagebreak_errors(text, msg):
 # --- общие правила тегов -----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name", ["include"])
-def test_later_phase_tags_are_recognised_but_unsupported(name):
-    fails(f"<{name}/>", f"тег <{name}> пока не поддерживается", line=1, col=1)
+def test_unknown_tag_still_fails():
+    fails("<unknown-tag/>", "неизвестный тег <unknown-tag>", line=1, col=1)
 
 
 @pytest.mark.parametrize(

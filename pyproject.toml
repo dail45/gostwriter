@@ -29,6 +29,7 @@ gostwriter-vkr = "generators.vkr_guide.build:main"
 gostwriter-gost732 = "generators.gost732_guide.build:main"
 gostwriter-templates = "generators.templates.build_all:main"
 gostwriter-config = "gostwriter.config.__main__:main"
+gostwriter = "gostwriter.markup.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src", "."]

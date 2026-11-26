@@ -85,6 +85,7 @@ class Ref:
     target: str
     line: int
     col: int
+    source: str = field(default="", repr=False, compare=False)
 
 
 Inline = Union[Text, Dash, Styled, Footnote, Ref]
@@ -96,6 +97,7 @@ Inline = Union[Text, Dash, Styled, Footnote, Ref]
 @dataclass(kw_only=True)
 class Node:
     line: int
+    source: str = field(default="", repr=False, compare=False)
 
 
 @dataclass(kw_only=True)

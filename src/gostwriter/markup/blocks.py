@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import textwrap
+from pathlib import Path
 from typing import Callable
 
 from ..enums import ListKind
@@ -24,13 +26,17 @@ from .ast import (
     PageBreak,
     Paragraph,
     Point,
+    Ref,
+    Styled,
+    Footnote,
     Toc,
 )
 from .attrs import BLOCK_TAGS, SELF_CLOSING_BLOCK, ParsedAttrs, locate, parse_attrs, scan_tag
-from .errors import MarkupError
+from .errors import DEFAULT_SOURCE, MarkupError
+from .frontmatter import has_frontmatter
 from .inline import Joined, parse_inline
 from .lists import is_marker_line, parse_list
-from .source import SENTINEL_START, InterpMap, resolve_interps
+from .source import SENTINEL_START, InterpMap, prepare, resolve_interps
 from .tag_blocks import parse_appendix, parse_call, parse_callout, parse_formula, parse_nir, parse_where
 from .tag_table import parse_figure, parse_table
 
@@ -40,8 +46,6 @@ _HEADING_FLAGS = re.compile(r"^(.*?) +\{([^{}\\]*)\}$")
 _TOC_LEVELS = re.compile(r"^([1-9])-([1-9])$")
 HEADING_FLAGS = ("unnumbered", "no-toc")
 
-# Теги будущих фаз (фаза 5). Распознаются, но пока дают понятную ошибку.
-_LATER_TAGS = frozenset({"include"})
 # Дочерние теги: допустимы только внутри/после родителя.
 _CHILD_ONLY = {"notes": ("table", "внутри <table>"), "legend": ("figure", "внутри <figure>"), "where": ("formula", "сразу после <formula/>")}
 
@@ -49,9 +53,37 @@ _CHILD_ONLY = {"notes": ("table", "внутри <table>"), "legend": ("figure", 
 _Body = list[tuple[int, int, str]]
 
 
-def parse_blocks(text: str, first_line: int = 1, *, interps: InterpMap | None = None) -> list[Node]:
+def _stamp_nodes(nodes: list[Node], source: str) -> None:
+    for n in nodes:
+        if not n.source:
+            n.source = source
+        _stamp_refs(n, source)
+
+
+def _stamp_refs(node: Node, source: str) -> None:
+    from .numbering import node_inlines, iter_refs
+
+    for inlines in node_inlines(node):
+        for ref in iter_refs(inlines):
+            if not ref.source:
+                ref.source = source
+
+
+def parse_blocks(
+    text: str,
+    first_line: int = 1,
+    *,
+    interps: InterpMap | None = None,
+    base_dir: str | Path | None = None,
+    include_stack: tuple[Path, ...] = (),
+    source_label: str = "",
+) -> list[Node]:
     """Разобрать подготовленный текст (``source.prepare``); ``first_line`` — номер первой строки в исходнике."""
-    return _BlockParser(text.split("\n"), first_line, interps).parse()
+    eff_base = Path(base_dir) if base_dir is not None else Path(os.getcwd())
+    nodes = _BlockParser(text.split("\n"), first_line, interps, eff_base, include_stack).parse()
+    if source_label:
+        _stamp_nodes(nodes, source_label)
+    return nodes
 
 
 def _block_tag_name(line: str) -> str | None:
@@ -63,12 +95,21 @@ def _block_tag_name(line: str) -> str | None:
 
 
 class _BlockParser:
-    def __init__(self, lines: list[str], first_line: int, interps: InterpMap | None = None) -> None:
+    def __init__(
+        self,
+        lines: list[str],
+        first_line: int,
+        interps: InterpMap | None = None,
+        base_dir: Path | None = None,
+        include_stack: tuple[Path, ...] = (),
+    ) -> None:
         self.lines = lines
         self.first = first_line
         self.n = len(lines)
         self.i = 0
         self.interps = interps or {}
+        self.base_dir = base_dir if base_dir is not None else Path(os.getcwd())
+        self.include_stack = include_stack
 
     def ln(self, idx: int) -> int:
         return self.first + idx
@@ -84,7 +125,11 @@ class _BlockParser:
             elif self.interps and (line.startswith(f"<{SENTINEL_START}") or line.startswith(f"</{SENTINEL_START}")):
                 raise MarkupError("подстановка t-string в имени тега не допускается", line=self.ln(self.i), col=1)
             elif _block_tag_name(line):
-                node = self.block_tag()
+                name, attrs, body, start_line = self._read_block_tag()
+                if name == "include":
+                    nodes.extend(self.h_include(attrs, start_line))
+                    continue
+                node = _HANDLERS[name](self, name, attrs, body, start_line)
                 if isinstance(node, Formula):
                     self._maybe_attach_where(node)
                 nodes.append(node)
@@ -189,8 +234,6 @@ class _BlockParser:
             raise MarkupError(f"закрывающий тег </{name}> без открывающего", line=start_line, col=1)
         if name in _CHILD_ONLY and name != allow_child:
             raise MarkupError(f"тег <{name}> допустим только {_CHILD_ONLY[name][1]}", line=start_line, col=1)
-        if name in _LATER_TAGS:
-            raise MarkupError(f"тег <{name}> пока не поддерживается", line=start_line, col=1)
 
         rest = text[tag.end:]
         if name in SELF_CLOSING_BLOCK:
@@ -332,6 +375,46 @@ class _BlockParser:
 
     def h_pagebreak(self, name: str, attrs: ParsedAttrs, body: _Body, line: int) -> PageBreak:
         return PageBreak(line=line)
+
+    def h_include(self, attrs: ParsedAttrs, line: int) -> list[Node]:
+        pos = attrs.positional
+        src = attrs.get("src")
+        if pos is not None and src is not None:
+            raise MarkupError("в <include> заданы и позиционный путь, и src= (укажите что-то одно)", line=line, col=1)
+        raw_path = pos if pos is not None else src
+        if raw_path is None or not raw_path.strip():
+            raise MarkupError("<include>: укажите путь (<include ch.gw/> или <include src=\"ch.gw\"/>)", line=line, col=1)
+
+        target = Path(raw_path)
+        inc_path = (target if target.is_absolute() else self.base_dir / target).resolve()
+        if inc_path in self.include_stack:
+            raise MarkupError(f"циклическое включение <include>: «{raw_path}»", line=line, col=1)
+        try:
+            inc_text = inc_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise MarkupError(f"<include>: не удалось прочитать файл «{raw_path}» ({inc_path}): {exc}", line=line, col=1) from None
+
+        inc_label = str(inc_path)
+        if has_frontmatter(inc_text):
+            raise MarkupError(
+                "блок конфигурации +++ запрещён во включаемом файле",
+                line=1,
+                col=1,
+                source=inc_label,
+            )
+        try:
+            prep = prepare(inc_text, source=inc_label)
+            return parse_blocks(
+                prep.text,
+                prep.first_line,
+                base_dir=inc_path.parent,
+                include_stack=(*self.include_stack, inc_path),
+                source_label=inc_label,
+            )
+        except MarkupError as err:
+            if err.source == DEFAULT_SOURCE:
+                err.source = inc_label
+            raise
 
 
 def _dedented_entries(body: _Body) -> list[tuple[int, str]]:

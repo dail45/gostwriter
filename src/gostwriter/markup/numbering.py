@@ -32,7 +32,7 @@ from .ast import (
     Styled,
     Table,
 )
-from .errors import MarkupError
+from .errors import DEFAULT_SOURCE, MarkupError
 
 _KINDS = {Table: "table", Figure: "figure", Formula: "formula", Appendix: "appendix"}
 _KIND_RU = {"table": "таблица", "figure": "рисунок", "formula": "формула", "appendix": "приложение"}
@@ -153,7 +153,7 @@ def assign(nodes: list[Node], state: MarkupState, spec: Any) -> None:
         elif node.n is not None:
             node.number = node.n  # явный номер: счётчик не двигается
         else:
-            node.number = _next_number(state, kind, node.line, sep, by_section)
+            node.number = _next_number(state, kind, node.line, sep, by_section, node.source)
 
         node_id = getattr(node, "id", None)
         if node_id is not None:
@@ -162,6 +162,7 @@ def assign(nodes: list[Node], state: MarkupState, spec: Any) -> None:
                     f"повторяющийся id «{node_id}» ({_KIND_RU[state.ids[node_id][0]]} уже объявлена ранее)",
                     line=node.line,
                     col=1,
+                    source=node.source or DEFAULT_SOURCE,
                 )
             state.ids[node_id] = (kind, node.number)
 
@@ -174,7 +175,7 @@ def _appendix_code(index: int) -> str:
     return gost_appendix_code(index)
 
 
-def _next_number(state: MarkupState, kind: str, line: int, sep: str, by_section: bool) -> str:
+def _next_number(state: MarkupState, kind: str, line: int, sep: str, by_section: bool, source: str = "") -> str:
     if state.in_appendix:
         state.appendix_counters[kind] += 1
         return f"{state.appendix_code}{sep}{state.appendix_counters[kind]}"
@@ -185,6 +186,7 @@ def _next_number(state: MarkupState, kind: str, line: int, sep: str, by_section:
                 "строится из номера раздела (поставьте заголовок «# …» выше или задайте n=…)",
                 line=line,
                 col=1,
+                source=source or DEFAULT_SOURCE,
             )
         state.counters[kind] += 1
         return f"{state.section}{sep}{state.counters[kind]}"
@@ -202,13 +204,17 @@ def check_refs(nodes: list[Node], state: MarkupState) -> None:
 
 def resolve_ref(ref: Ref, ids: dict[str, tuple[str, str | None]]) -> str:
     """Номер объекта по ссылке; ссылка на приложение даёт его код."""
+    src = ref.source or DEFAULT_SOURCE
     entry = ids.get(ref.target)
     if entry is None:
-        raise MarkupError(f"<ref/>: неизвестный id «{ref.target}»", line=ref.line, col=ref.col)
+        raise MarkupError(f"<ref/>: неизвестный id «{ref.target}»", line=ref.line, col=ref.col, source=src)
     number = entry[1]
     if number is None:
         raise MarkupError(
-            f"<ref/>: у объекта «{ref.target}» нет номера (n=none), ссылаться на него нельзя", line=ref.line, col=ref.col
+            f"<ref/>: у объекта «{ref.target}» нет номера (n=none), ссылаться на него нельзя",
+            line=ref.line,
+            col=ref.col,
+            source=src,
         )
     return number
 

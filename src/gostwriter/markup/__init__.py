@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .api import parse, write
+from .api import check, parse, render, write
 from .errors import MarkupError
 
-__all__ = ["MarkupError", "parse", "write"]
+__all__ = ["MarkupError", "check", "parse", "render", "write"]

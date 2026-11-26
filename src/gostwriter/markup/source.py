@@ -63,7 +63,13 @@ def resolve_interps(text: str, interps: InterpMap | None, *, source: str = DEFAU
     return SENTINEL_RE.sub(lambda m: format_interp(interps, m.group(1), source=source), text)
 
 
-def prepare(markup: Any, objects: dict[str, Any] | None = None, *, source: str = DEFAULT_SOURCE) -> Prepared:
+def prepare(
+    markup: Any,
+    objects: dict[str, Any] | None = None,
+    *,
+    source: str = DEFAULT_SOURCE,
+    start_line: int = 1,
+) -> Prepared:
     """Привести ``markup`` к виду для разбора.
 
     Строка: ``\\r\\n``/``\\r`` -> ``\\n``; если первая строка пустая — отбрасывается; затем ``textwrap.dedent``.
@@ -73,14 +79,20 @@ def prepare(markup: Any, objects: dict[str, Any] | None = None, *, source: str =
     """
     objs = dict(objects or {})
     if isinstance(markup, str):
-        text, first_line = _normalize_str(markup, source)
+        text, first_line = _normalize_str(markup, source, start_line=start_line)
         return Prepared(text, objs, source, first_line)
     if Template is not None and isinstance(markup, Template):
-        return _prepare_template(markup, objs, source)
+        return _prepare_template(markup, objs, source, start_line=start_line)
     raise MarkupError(f"ожидалась строка разметки, получено: {type(markup).__name__}", source=source)
 
 
-def _prepare_template(template: Any, objects: dict[str, Any], source: str) -> Prepared:
+def _prepare_template(
+    template: Any,
+    objects: dict[str, Any],
+    source: str,
+    *,
+    start_line: int = 1,
+) -> Prepared:
     parts: list[str] = []
     interps: InterpMap = {}
     for idx, s in enumerate(template.strings):
@@ -93,17 +105,17 @@ def _prepare_template(template: Any, objects: dict[str, Any], source: str) -> Pr
             objects[f"__t{key}"] = interp.value
             interps[key] = (interp.value, interp.conversion, interp.format_spec)
             parts.append(f"{SENTINEL_START}{key}{SENTINEL_END}")
-    text, first_line = _normalize_str("".join(parts), source)
+    text, first_line = _normalize_str("".join(parts), source, start_line=start_line)
     return Prepared(text, objects, source, first_line, interps)
 
 
-def _normalize_str(markup: str, source: str) -> tuple[str, int]:
-    text = markup.replace("\r\n", "\n").replace("\r", "\n")
-    first_line = 1
+def _normalize_str(markup: str, source: str, *, start_line: int = 1) -> tuple[str, int]:
+    text = markup.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    first_line = start_line
     lines = text.split("\n")
     if lines and not lines[0].strip():
         lines = lines[1:]
-        first_line = 2
+        first_line += 1
     text = textwrap.dedent("\n".join(lines))
     _check_tabs(text, first_line, source)
     return text, first_line

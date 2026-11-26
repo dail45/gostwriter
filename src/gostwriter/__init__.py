@@ -165,6 +165,7 @@ from .exporters import (
     update_and_export_pdf,
     verify_dotx_with_word,
 )
+from .markup import MarkupError, render
 from .setup import (
     DocumentContext,
     NumberingManager,
@@ -354,4 +355,7 @@ __all__ = [
     "save_dotx",
     "update_and_export_pdf",
     "verify_dotx_with_word",
+    # Markup (GWML)
+    "MarkupError",
+    "render",
 ]

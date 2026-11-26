@@ -49,7 +49,7 @@ from .ast import (
     Text,
     Toc,
 )
-from .errors import MarkupError
+from .errors import DEFAULT_SOURCE, MarkupError
 from .numbering import MarkupState, resolve_ref
 from .objects import ObjectResolver
 from .tables import resolve_widths
@@ -211,8 +211,17 @@ class _Renderer:
         self.line = node.line
         handler = self._dispatch.get(type(node))
         if handler is None:
-            raise MarkupError(f"узел {type(node).__name__} пока не поддерживается рендером", line=node.line)
-        handler(node)
+            raise MarkupError(
+                f"узел {type(node).__name__} пока не поддерживается рендером",
+                line=node.line,
+                source=node.source or DEFAULT_SOURCE,
+            )
+        try:
+            handler(node)
+        except MarkupError as err:
+            if err.source == DEFAULT_SOURCE and node.source:
+                err.source = node.source
+            raise
 
     # --- узлы ---
 
