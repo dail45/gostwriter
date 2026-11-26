@@ -69,12 +69,10 @@ pip install -e ".[charts,dev]"
 
 ### 1. Создание нового документа по ГОСТ 7.32-2017
 
+Приоритетный способ написания отчётов в `.py`-скрипте — **прямые вызовы Python-функций** для структурных блоков (`add_nir_title_page`, `add_executors_list`, `add_nir_abstract`, `doc.add_toc`, `add_nir_terms`, `add_nir_abbreviations`) и **обычные `"""..."""`-строки разметки GWML** (без `f`/`t`-строк и `.format()`) в `doc.write(...)`:
+
 ```python
 from gostwriter import (
-    AppendixStatus,
-    CharacterStyle,
-    ListItem,
-    Span,
     StandardPreset,
     create_document,
     omml_frac,
@@ -85,51 +83,52 @@ from gostwriter import (
 # Для ВКР по методичке Дика передайте StandardPreset.VKR_DIK_2018; для своих настроек — DocConfig или путь к .toml
 # (см. раздел «Конфигурация»).
 doc = create_document(StandardPreset.GOST_732_2017)
-
 doc.add_toc()
-doc.add_heading("ВВЕДЕНИЕ", level=1, numbered=False, in_toc=True)
-doc.add_text("Вводный абзац автоматически оформляется шрифтом Times New Roman 14 пт с отступом 1,25 см.")
-
-doc.add_heading("1 Аналитическая часть", level=1)
-p = doc.add_text([
-    "Модуль ",
-    Span("gostwriter.editor", style=CharacterStyle.INLINE_CODE),
-    " поддерживает ",
-    Span("неразрушающее редактирование", style=CharacterStyle.TERM_BOLD),
-    ".",
-])
-doc.add_footnote(p, "В пресете ГОСТ 7.32-2017 сноска оформляется без закрывающей скобки.")
-
-# Пунктуация расставляется по умолчанию (auto_punctuate=True): «;» если список
-# многоуровневый или в любом элементе есть знаки препинания, иначе «,»; в конце — «.»
-# Для текста с ручной пунктуацией передайте auto_punctuate=False.
-doc.add_dash_list(["первый элемент перечисления", "второй элемент"])
-doc.add_digit_list([
-    "пункт с отступом 1,25 см",
-    ListItem("следующий пункт с подпунктами", ["вложенный пункт с отступом 1,75 см"]),
-])
-
-# headers — список строк шапки; сумма ширин граф <= 165.0 мм для ГОСТ 7.32-2017
-doc.add_table(
-    [["Метрика", "Значение"]],
-    [["Полоса набора", "165,0 мм"], ["Межстрочный интервал", "1,5"]],
-    [85.0, 80.0],
-    caption_num="1",
-    caption_title="Основные параметры страницы",
-)
 
 formula = omml_run("K = ") + omml_frac(omml_run("A"), omml_run("B"))
-doc.add_formula(
-    formula,
-    number_str="1",
-    explication=[("A", "целевой показатель"), ("B", "базовое значение")],
-)
 
-doc.add_appendix_heading("А", AppendixStatus.INFORMATIVE, "Дополнительные материалы")
-doc.add_text("Текст приложения.")
+doc.write(
+    """
+    # ВВЕДЕНИЕ {unnumbered}
+
+    Вводный абзац автоматически оформляется шрифтом Times New Roman 14 пт с отступом 1,25 см.
+
+    # Аналитическая часть
+
+    Модуль `gostwriter.editor` поддерживает **неразрушающее редактирование**.<fn>В пресете ГОСТ 7.32-2017 сноска оформляется без закрывающей скобки.</fn>
+
+    - первый элемент перечисления
+    - второй элемент
+
+    1) пункт с отступом 1,25 см
+      1) вложенный пункт с отступом 1,75 см
+
+    Основные параметры приведены в таблице <ref tab:page/> и формуле (<ref eq:k/>).
+
+    <table id=tab:page title="Основные параметры страницы" widths="* 80">
+    Метрика              | Значение
+    ===
+    Полоса набора        | 165,0 мм
+    Межстрочный интервал | 1,5
+    </table>
+
+    <formula id=eq:k omml=@k_expr/>
+    <where>
+    A | целевой показатель
+    B | базовое значение
+    </where>
+
+    <appendix id=app:a status=справочное>Дополнительные материалы</appendix>
+
+    Текст приложения (см. таблицу <ref tab:page/>).
+    """,
+    k_expr=formula,
+)
 
 doc.save("report_gost.docx")
 ```
+
+> Все элементы также доступны через низкоуровневые Python-методы (`doc.add_heading`, `doc.add_text`, `doc.add_table`, `doc.add_formula`, `doc.add_figure`, `doc.add_appendix_heading` — удобно для циклов и позиционной вставки через `with doc.insert_after(...)`). См. [api_reference.md](skills/gostwriter-authoring/references/api_reference.md).
 
 ### 2. Неразрушающее открытие, вставка в любом месте и конвертация пресетов
 
@@ -183,8 +182,14 @@ tpl_path = build_dotx_template("template_gost.dotx", cfg)
 
 # Заполнение шаблона и сохранение как готового .docx
 doc = open_document(tpl_path, cfg)
-doc.add_heading("ВВЕДЕНИЕ", level=1, numbered=False)
-doc.add_text("Отчёт собран на основе корпоративного шаблона .dotx.")
+doc.add_toc()
+doc.write(
+    """
+    # ВВЕДЕНИЕ {unnumbered}
+
+    Отчёт собран на основе корпоративного шаблона .dotx.
+    """
+)
 doc.save("from_template.docx")
 ```
 
@@ -192,7 +197,10 @@ doc.save("from_template.docx")
 
 ## Разметка GWML
 
-Вместо длинных цепочек вызовов `doc.add_*()` текст документа можно писать многострочной разметкой **GWML** прямо в `doc.write(...)` или в отдельных файлах `.gw`. Подробная спецификация формата — [docs/design/markup_v1_plan.md](docs/design/markup_v1_plan.md), справочник тегов — [api_reference.md](skills/gostwriter-authoring/references/api_reference.md) (раздел *Markup (GWML)*).
+Для основного текста, таблиц со слияниями (`<` и `^`), формул, рисунков, сносок `<fn>` и автонумеруемых ссылок `<ref/>` используется многострочная разметка **GWML** в `doc.write(...)` (или отдельные файлы `.gw`). Справочник тегов — [api_reference.md](skills/gostwriter-authoring/references/api_reference.md) (раздел *Markup (GWML)*).
+
+- В `.py`-скриптах структурные блоки (`add_nir_title_page`, `add_executors_list`, `add_nir_abstract`, `doc.add_toc`, `add_nir_terms`, `add_nir_abbreviations`, пользовательские Python-функции) вызывайте **напрямую в Python**, а не через теги-обёртки `<title-page data=@tp/>` / `<toc/>` / `<call/>`.
+- В `doc.write(...)` внутри Python передавайте **только обычные строковые литералы `"""..."""`** — без `f`-строк, `t`-строк (`t"""..."""`) и `.format()`.
 
 ```python
 import matplotlib.pyplot as plt

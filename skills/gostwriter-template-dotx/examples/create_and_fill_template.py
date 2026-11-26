@@ -18,10 +18,18 @@ def build_and_use_template(out_dotx: str | Path, out_docx: str | Path) -> tuple[
 
     doc = open_document(tpl_path, config=StandardPreset.GOST_732_2017)
     doc.add_toc()
-    doc.add_heading("ВВЕДЕНИЕ", level=1, numbered=False)
-    doc.add_text("Документ сформирован на основе чистого шаблона .dotx по ГОСТ 7.32-2017.")
-    doc.add_heading("1 Основные положения", level=1)
-    doc.add_digit_list(["Использованы стили шаблона", "Нумерация страниц размещена по центру внизу"], auto_punctuate=True)
+    doc.write(
+        """
+        # ВВЕДЕНИЕ {unnumbered}
+
+        Документ сформирован на основе чистого шаблона .dotx по ГОСТ 7.32-2017.
+
+        # Основные положения
+
+        1) Использованы стили шаблона
+        2) Нумерация страниц размещена по центру внизу
+        """
+    )
     docx_path = doc.save(out_docx)
     return tpl_path, docx_path
 

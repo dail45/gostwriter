@@ -7,15 +7,16 @@ description: Create properly formatted Word (.docx) documents in Python using th
 
 Write clean Python scripts using GostWriter (`gostwriter`) to build structured `.docx` documents programmatically without manually fighting OOXML, style IDs, margins, or numbering.
 
-## Authoring Approach (CRITICAL — `.py` with `"""` GWML First)
+## Authoring Approach (CRITICAL — `.py` with Plain `"""` GWML First)
 
-- **Priority / Default workflow:** write a **Python `.py` script** that prepares `DocConfig`, data, `matplotlib` figures, `omml_*` formulas, or NIR dataclasses in Python, and writes the document text as **multiline `"""..."""` GWML markup** via `doc.write("""...""", chart=fig, ...)`!
-- **Why `.py` + `doc.write("""...""")` is preferred over raw `doc.add_*()` chains:**
+- **Priority / Default workflow:** write a **Python `.py` script** combining direct Python calls for structural elements with **plain `"""..."""` GWML strings** for document text and numbered content:
+  1. **Structural / data blocks & helpers -> call Python functions directly:** use `add_nir_title_page(...)`, `add_executors_list(...)`, `add_nir_abstract(...)`, `doc.add_toc()`, `add_nir_terms(...)`, `add_nir_abbreviations(...)`, custom Python functions, and loops directly in Python. **Never** wrap them in GWML tags like `<title-page data=@tp/>`, `<executors data=@execs/>`, `<abstract data=@abstract/>`, `<terms data=@terms/>`, `<abbreviations data=@abbrs/>`, `<toc/>`, or `<call fn=@fn/>` inside `.py` scripts (those tags are for standalone `.gw` files).
+  2. **Body text & numbered blocks -> plain `"""..."""` GWML strings ONLY (NO format strings):** call `doc.write("""...""", ...)` with **ordinary triple-quoted `str` literals only** — **NEVER** `f"""..."""`, **NEVER** `t"""..."""` (t-strings), and **NEVER** `.format()` (`{...}` collides with `{unnumbered}`, `{no-toc}`, and `{{PLACEHOLDER}}`). Keep `@name` kwargs only when an inline numbered GWML block needs a Python object for `<ref .../>` auto-numbering (`omml=@k_expr`, `src=@chart`), or pass a string path `src="chart.png"`.
+- **Why `.py` + plain `doc.write("""...""")` is preferred over raw `doc.add_*()` chains for body content:**
   - Table header/body merges use visual `<` / `^` markers instead of index tuples, and `widths="* 25 25"` auto-fills `body_width_mm`.
   - Auto-numbering (`table`, `figure`, `formula`, `appendix`) and forward/backward `<ref id/>` links work automatically (`cfg.elements.markup.numbering` = `"continuous"` or `"by_section"`).
   - Inline `**bold**`, `*italic*`, `` `code` ``, `<sup>`, `<sub>`, `<fn>footnote</fn>`, and typographic ` -- ` / `1--5` dashes stay readable inside prose.
-  - `matplotlib` figures (`src=@chart`), table data (`rows=@data`), and Python callbacks (`<call fn=@fn/>`) pass directly without tempfiles.
-- **When to use alternatives:** use raw `doc.add_*()` calls only for custom programmatic generation loops or positional editing (`open_document` / `insert_before` in `gostwriter-document-editing`), and standalone `.gw` files (`gostwriter build report.gw`) only when a document needs no Python objects.
+- **When to use alternatives:** use raw `doc.add_*()` calls for programmatic table/list loops or positional editing (`open_document` / `insert_before` in `gostwriter-document-editing`), and standalone `.gw` files (`gostwriter build report.gw`) when a document is pure markup with no Python code.
 - Full GWML tag and inline syntax reference: **Markup (GWML)** section in [references/api_reference.md](references/api_reference.md).
 
 ## Default Standard Selection (CRITICAL)
@@ -56,19 +57,19 @@ doc.write('<p style=quote>Абзац в своём стиле.</p>')
 - VKR document code: `cfg = presets.vkr_dik_2018(); cfg.header_footer.doc_code.text = "12345.ДП26"`.
 - Validate / dump files from the shell: `gostwriter-config validate my.toml`, `gostwriter-config dump gost_732_2017 -o resolved.toml`.
 
-## Quick Start Skeleton (`.py` + GWML, GOST 7.32-2017)
+## Quick Start Skeleton (`.py` + Plain `"""` GWML, GOST 7.32-2017)
 
 ```python
 from pathlib import Path
 from gostwriter import StandardPreset, create_document, omml_frac, omml_run
 
 doc = create_document(StandardPreset.GOST_732_2017)
+doc.add_toc()
+
 formula_xml = omml_run("K = ") + omml_frac(omml_run("A"), omml_run("B"))
 
 doc.write(
     """
-    <toc/>
-
     # ВВЕДЕНИЕ {unnumbered}
 
     Текст введения с автоматическим абзацным отступом 1,25 см.<fn>Сноска к введению.</fn>
@@ -129,7 +130,7 @@ out = doc.save(Path("report_gost.docx"))
 2. **Paragraph & Heading Discipline**:
    - **Never** insert empty paragraphs (`doc.add_text("")`) as vertical spacers before headings, lists, or tables (forbidden by GOST). Vertical spacing lives in style definitions.
    - **Never** end headings (`#`..`#########`, `{unnumbered}`, `{no-toc}`, or `<point>`) with a period `.` (except sentences inside `<point>` / `add_point`).
-   - In GWML, `{unnumbered}` puts a heading into the TOC without a number (`ВВЕДЕНИЕ`, `ТЕРМИНЫ И ОПРЕДЕЛЕНИЯ`, `ЗАКЛЮЧЕНИЕ`, `СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ`); `{no-toc}` omits both number and TOC entry. (`<toc/>`, `<abstract/>`, and `<executors/>` default to `in-toc=no`.)
+   - In GWML, `{unnumbered}` puts a heading into the TOC without a number (`ВВЕДЕНИЕ`, `ЗАКЛЮЧЕНИЕ`, `СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ`); `{no-toc}` omits both number and TOC entry. Structural blocks (`add_nir_title_page`, `add_executors_list`, `add_nir_abstract`, `doc.add_toc`, `add_nir_terms`, `add_nir_abbreviations`) are called directly in Python before `doc.write(...)`.
 
 3. **Lists & Alphabets**:
    - GWML markers `- `, `а) `, `1) ` (2+ spaces for nested levels; mixed kinds allowed) map directly to `add_dash_list`, `add_letter_list`, `add_digit_list`, and `<sources>` maps to `add_bibliography`. Do not end list items with `,`/`;`/`.` — `elements.lists.punctuation` punctuates them automatically.

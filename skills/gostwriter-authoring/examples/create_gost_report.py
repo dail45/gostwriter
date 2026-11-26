@@ -1,4 +1,4 @@
-"""Пример создания отчёта о НИР по ГОСТ 7.32-2017: Python-скрипт с GWML-разметкой (doc.write)."""
+"""Пример создания отчёта о НИР по ГОСТ 7.32-2017: прямые Python-вызовы шапки и обычная GWML-строка."""
 
 from __future__ import annotations
 
@@ -13,6 +13,11 @@ from gostwriter import (
     NirTitlePageData,
     StandardPreset,
     SupervisorEntry,
+    add_executors_list,
+    add_nir_abbreviations,
+    add_nir_abstract,
+    add_nir_terms,
+    add_nir_title_page,
     create_document,
     omml_frac,
     omml_run,
@@ -106,18 +111,16 @@ def build_sample_gost_report(out_path: str | Path) -> Path:
     )
     chart_fig = _make_demo_chart()
 
+    add_nir_title_page(doc, title_data)
+    add_executors_list(doc, executors_data)
+    add_nir_abstract(doc, abstract_data)
+    doc.add_toc()
+    add_nir_terms(doc, terms_data)
+    add_nir_abbreviations(doc, abbrs_data)
+
     try:
         doc.write(
             """
-            <title-page data=@tp/>
-            <executors data=@execs/>
-            <abstract data=@abstract/>
-
-            <toc/>
-
-            <terms data=@terms/>
-            <abbreviations data=@abbrs/>
-
             # ВВЕДЕНИЕ {unnumbered}
 
             В отчете представлены результаты разработки библиотеки форматирования документов.
@@ -183,11 +186,6 @@ def build_sample_gost_report(out_path: str | Path) -> Path:
 
             Параметры пресета хранятся в структуре DocConfig.
             """,
-            tp=title_data,
-            execs=executors_data,
-            abstract=abstract_data,
-            terms=terms_data,
-            abbrs=abbrs_data,
             k_expr=formula_xml,
             chart=chart_fig,
         )

@@ -294,12 +294,16 @@ gost_appendix_code(index, *, latin=False) -> str
 
 ## Markup (GWML)
 
-Declarative multiline markup over the authoring API (see `docs/design/markup_v1_plan.md`). Accepts Python objects via `@name` kwargs (or Python 3.14+ t-strings) and supports standalone `.gw` files with optional `+++ … +++` TOML v2 frontmatter.
+Declarative multiline markup over the authoring API. Accepts plain `str` literals (`"""..."""`) in Python and supports standalone `.gw` files with optional `+++ … +++` TOML v2 frontmatter.
+
+- **Conventions in `.py` scripts:**
+  1. Call structural / dataclass / callback functions directly in Python (`add_nir_title_page`, `add_executors_list`, `add_nir_abstract`, `doc.add_toc`, `add_nir_terms`, `add_nir_abbreviations`, custom helpers) instead of wrapping them in `<title-page data=@tp/>`, `<executors/>`, `<abstract/>`, `<terms/>`, `<abbreviations/>`, `<toc/>`, or `<call fn=@fn/>` (those tags are primarily for standalone `.gw` files).
+  2. Pass **plain `"""..."""` strings only** to `doc.write(...)` — **never** `f"""..."""`, `t"""..."""` (t-strings), or `.format()`. Pass `@name` kwargs only for inline numbered `<formula id=... omml=@expr/>` or `<figure id=... src=@chart>` when `<ref .../>` auto-numbering is needed.
 
 ### Entry Points, Config, and CLI
 
 ```python
-doc.write(markup: str | Template, /, *, base_dir=None, **objects) -> None
+doc.write(markup: str, /, *, base_dir=None, **objects) -> None
 render(src: str | Path, out: str | Path, *, config=None, **objects) -> Path   # also from gostwriter
 gostwriter.markup.parse(markup: str, *, source="<markup>", base_dir=None) -> list[Node]
 gostwriter.markup.check(src: str | Path, *, config=None) -> tuple[DocConfig, list[Node], MarkupState]

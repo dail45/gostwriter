@@ -45,15 +45,18 @@ vkr_tpl = build_dotx_template("Шаблон_ВКР.dotx", vkr)
 from gostwriter import open_document, StandardPreset
 
 doc = open_document("Шаблон_ГОСТ.dotx", StandardPreset.GOST_732_2017)   # second argument = config (None -> GOST)
-doc.write("""
-    <toc/>
-
+doc.add_toc()
+doc.write(
+    """
     # ВВЕДЕНИЕ {unnumbered}
 
     Текст отчета, созданного поверх корпоративного шаблона DOTX.
-""")
+    """
+)
 doc.save("report_from_template.docx")
 ```
+
+Call `doc.add_toc()` and any NIR front-matter functions (`add_nir_*`) directly in Python, and pass plain `"""..."""` strings only (no `f`-strings, `t`-strings, or `.format()`) to `doc.write(...)`.
 
 ## 3. Customize via a TOML v2 Config File or `DocConfig`
 
