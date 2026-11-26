@@ -30,6 +30,7 @@ from .elements import (
     ListKindSpec,
     ListPunctuation,
     ListsSpec,
+    MarkupSpec,
     NirAbstractSpec,
     NirDefaults,
     NirExecutorsSpec,
@@ -88,7 +89,7 @@ __all__ = [
     "PARAGRAPH_STYLE_KEYS", "BUILTIN_STYLE_KEYS", "CHARACTER_STYLE_KEYS",
     "AppendixSpec", "CalloutSpec", "CaptionSpec", "CodeBlockSpec", "ConversionSpec", "DikLayout", "ExampleSpec",
     "ExplicationSpec", "FigureSpec", "FootnoteSpec", "FormulaSpec", "HeadingsSpec", "LetterPolicy",
-    "ListKindSpec", "ListPunctuation", "ListsSpec", "NirAbstractSpec", "NirDefaults", "NirExecutorsSpec",
+    "ListKindSpec", "ListPunctuation", "ListsSpec", "MarkupSpec", "NirAbstractSpec", "NirDefaults", "NirExecutorsSpec",
     "NirSpec", "NirTermsSpec", "NirTitlePageSpec", "NoteSpec", "Spacer", "TableSpec", "TocSpec",
     # пресеты
     "presets", "available_presets", "get_preset", "register_preset", "gost_732_2017", "vkr_dik_2018",

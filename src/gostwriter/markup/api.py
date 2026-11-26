@@ -10,6 +10,7 @@ from typing import Any
 from .ast import Node
 from .blocks import parse_blocks
 from .errors import DEFAULT_SOURCE, MarkupError
+from .numbering import assign, get_state
 from .render import render_nodes
 from .source import prepare
 
@@ -53,11 +54,17 @@ def _write(
     try:
         prepared = prepare(markup, objects, source=source)
         nodes = parse_blocks(prepared.text, prepared.first_line)
+        # Нумерация считается на копии и фиксируется на документе после успешной проверки (дубли id, висячие
+        # ссылки). Если упадёт уже сам рендер, документ остаётся частично заполненным, а счётчики — продвинутыми.
+        state = get_state(doc).copy()
+        assign(nodes, state, doc.config.elements.markup)
+        doc._markup_state = state
         render_nodes(
             doc,
             nodes,
             base_dir=base_dir if base_dir is not None else os.getcwd(),
             objects=prepared.objects,
+            state=state,
         )
     except MarkupError as err:
         _stamp(err, source)

@@ -14,12 +14,12 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from typing import Iterable
 
-from .ast import Footnote, Inline, Ref, Styled, Text
+from .ast import Dash, Footnote, Inline, Ref, Styled, Text
 from .attrs import BLOCK_TAGS, INLINE_TAGS, ParsedAttrs, parse_attrs, scan_tag
 from .errors import MarkupError
 
 ESCAPABLE = frozenset("\\*`<>|^-@{}")
-_SPECIAL = re.compile(r"[\\*`<]")
+_SPECIAL = re.compile(r"[\\*`<-]")
 _ID = re.compile(r"[\w:.-]+")
 _CTX_WHERE = {
     "plain": "заголовках, названиях и подписях (там допустимы только текст, экранирование и <ref/>)",
@@ -130,6 +130,8 @@ class _Parser:
                 i = self.stars(i)
             elif ch == "`":
                 i = self.code(i)
+            elif ch == "-":
+                i = self.dash(i)
             else:
                 i = self.angle(i)
         return self.finish()
@@ -142,6 +144,30 @@ class _Parser:
             raise self.err(f"недопустимое экранирование «\\{nxt}» (допустимы: \\ * ` < > | ^ - @ {{ }})", i)
         self.add_text(nxt)
         return i + 2
+
+    def dash(self, i: int) -> int:
+        """``--`` -> ``Dash``: «em» между пробелами (` -- `), «range» между цифрами (``1--5``); иначе литерал.
+
+        Серия из трёх и более дефисов и одиночный «-» — литералы; экранированные дефисы (backslash + «-»)
+        разбираются как экранирование и сюда не попадают.
+        """
+        text, n = self.text, len(self.text)
+        j = i
+        while j < n and text[j] == "-":
+            j += 1
+        if j - i == 2:
+            prev = text[i - 1] if i > 0 else ""
+            nxt = text[j] if j < n else ""
+            kind = None
+            if prev == " " and nxt == " ":
+                kind = "em"
+            elif prev.isdigit() and nxt.isdigit():
+                kind = "range"
+            if kind is not None:
+                append_inline(self.top().children, Dash(kind))
+                return j
+        self.add_text(text[i:j])
+        return j
 
     def code(self, i: int) -> int:
         self.forbid_markup("`код`", i)

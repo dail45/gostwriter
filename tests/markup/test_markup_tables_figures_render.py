@@ -120,7 +120,7 @@ def test_mini_example_figure_xml_equals_manual_add_figure(tmp_path):
 def test_table_optional_arguments_are_passed_only_when_set():
     doc = new_doc()
     calls = spy(doc, "add_table")
-    doc.write('<table widths="50 50">\nA | B\n===\n1 | 2\n</table>')
+    doc.write('<table widths="50 50" n=none>\nA | B\n===\n1 | 2\n</table>')
     ((args, kwargs),) = calls
     assert kwargs == {} and args[2] == [50.0, 50.0]
 
@@ -153,15 +153,15 @@ def test_table_n_none_and_explicit_n():
     assert calls[1][1]["caption_num"] == "3"
 
 
-def test_table_without_number_has_no_caption_paragraph():
+def test_table_with_n_none_has_no_caption_paragraph():
     doc = new_doc()
-    doc.write('<table widths="10">\nA\n===\n1\n</table>')
+    doc.write('<table n=none widths="10">\nA\n===\n1\n</table>')
     assert not any(t.startswith("Таблица") for t in paragraphs(doc))
 
 
 def test_table_title_without_number_is_error():
     with pytest.raises(MarkupError, match="есть title, но нет номера") as ei:
-        new_doc().write('\n<table title="Имя" widths="10">\nA\n===\n1\n</table>')
+        new_doc().write('\n<table n=none title="Имя" widths="10">\nA\n===\n1\n</table>')
     assert ei.value.line == 2
 
 
@@ -384,7 +384,7 @@ def test_figure_arguments_are_passed_only_when_set(tmp_path):
     img.write_bytes(PNG)
     doc = new_doc()
     calls = spy(doc, "add_figure")
-    doc.write("<figure src=@i>Подпись</figure>", i=img)
+    doc.write("<figure src=@i n=none>Подпись</figure>", i=img)
     ((args, kwargs),) = calls
     assert args == (img, "Подпись") and kwargs == {}
 

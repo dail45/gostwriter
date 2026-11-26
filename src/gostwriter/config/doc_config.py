@@ -218,6 +218,15 @@ class DocConfig:
         if not self.elements.headings.levels:
             raise ConfigError("список уровней заголовков не может быть пустым", "elements.headings.levels")
 
+        markup = self.elements.markup
+        if markup.numbering not in ("continuous", "by_section"):
+            raise ConfigError(
+                f"допустимы значения 'continuous' и 'by_section', получено {markup.numbering!r}",
+                "elements.markup.numbering",
+            )
+        if not isinstance(markup.number_sep, str) or not markup.number_sep:
+            raise ConfigError("разделитель номера должен быть непустой строкой", "elements.markup.number_sep")
+
     def _check_ref(self, path: str, kind: str, value: Any) -> None:
         if value is None:
             return

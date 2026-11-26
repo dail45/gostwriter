@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..authoring.lists import ListItem
-from ..authoring.text import Span, TextContent
+from ..authoring.text import Span, TextContent, add_rich_runs
 from .ast import (
     UNSET,
     Code,
@@ -37,6 +37,7 @@ from .ast import (
     Toc,
 )
 from .errors import MarkupError
+from .numbering import MarkupState, resolve_ref
 from .objects import ObjectResolver
 from .tables import resolve_widths
 
@@ -46,10 +47,12 @@ _PROP_FIELDS = ("bold", "italic", "underline", "size_pt", "font_name")
 class _Content:
     """Свёртка ``list[Inline]`` в ``TextContent`` / ``str`` с учётом конфига (тире, свойства Span)."""
 
-    def __init__(self, cfg: Any) -> None:
+    def __init__(self, cfg: Any, ids: dict[str, tuple[str, str | None]] | None = None) -> None:
         self.cfg = cfg
+        self.ids = ids if ids is not None else {}
         markup = getattr(cfg.elements, "markup", None)
         self.typographic = getattr(markup, "typographic_dash", True)
+        self._allow_fn = False
 
     def dash(self, kind: str) -> str:
         if not self.typographic:
@@ -57,9 +60,13 @@ class _Content:
         return self.cfg.dash_char if kind == "em" else self.cfg.range_dash_char
 
     def segments(self, inlines: list[Inline], line: int) -> list[tuple[str, dict[str, Any]]]:
-        out: list[tuple[str, dict[str, Any]]] = []
+        out: list[Any] = []
+        self._allow_fn = False
         self._walk(inlines, {}, out, line)
         return out
+
+    def ref_text(self, ref: Ref) -> str:
+        return resolve_ref(ref, self.ids)
 
     def _walk(self, inlines: list[Inline], props: dict[str, Any], out: list, line: int) -> None:
         for node in inlines:
@@ -70,9 +77,11 @@ class _Content:
             elif isinstance(node, Styled):
                 self._walk(node.children, self._merge(props, node, line), out, line)
             elif isinstance(node, Ref):
-                raise MarkupError("ссылки <ref/> пока не поддерживаются рендером", line=node.line, col=node.col)
+                self._emit(out, self.ref_text(node), props)
             elif isinstance(node, Footnote):
-                raise MarkupError("сноски <fn> пока не поддерживаются рендером", line=line)
+                if not self._allow_fn:
+                    raise MarkupError("сноска <fn> здесь не допускается", line=line)
+                out.append(node)
             else:  # pragma: no cover
                 raise MarkupError(f"неизвестный строчный узел {type(node).__name__}", line=line)
 
@@ -80,7 +89,7 @@ class _Content:
     def _emit(out: list, text: str, props: dict[str, Any]) -> None:
         if not text:
             return
-        if out and out[-1][1] == props:
+        if out and isinstance(out[-1], tuple) and out[-1][1] == props:
             out[-1] = (out[-1][0] + text, props)
         else:
             out.append((text, props))
@@ -106,13 +115,46 @@ class _Content:
             new["all_caps"] = node.caps
         return new
 
-    def content(self, inlines: list[Inline], line: int) -> TextContent:
-        segs = self.segments(inlines, line)
+    @staticmethod
+    def _to_content(segs: list[tuple[str, dict[str, Any]]]) -> TextContent:
         if not segs:
             return ""
         if len(segs) == 1 and not segs[0][1]:
             return segs[0][0]
         return [text if not props else Span(text, **props) for text, props in segs]
+
+    def content(self, inlines: list[Inline], line: int) -> TextContent:
+        return self._to_content(self.segments(inlines, line))
+
+    def content_with_notes(self, inlines: list[Inline], line: int) -> list[TextContent | Footnote]:
+        """Содержимое абзаца, разрезанное по сноскам: ``[текст, сноска, текст, ..., текст]`` (текст может быть "")."""
+        out: list[Any] = []
+        self._allow_fn = True
+        try:
+            self._walk(inlines, {}, out, line)
+        finally:
+            self._allow_fn = False
+        parts: list[TextContent | Footnote] = []
+        cur: list[tuple[str, dict[str, Any]]] = []
+        for item in out:
+            if isinstance(item, Footnote):
+                parts.append(self._to_content(cur))
+                parts.append(item)
+                cur = []
+            else:
+                cur.append(item)
+        parts.append(self._to_content(cur))
+        return parts
+
+    def footnote_text(self, fn: Footnote, line: int) -> str:
+        """Плоский текст сноски: допустимы только текст, тире и ссылки (контракт: ничего, кроме Text/Dash/Ref)."""
+        for child in fn.children:
+            if not isinstance(child, (Text, Dash, Ref)):
+                raise MarkupError("внутри <fn> допустим только текст и <ref/>", line=line)
+        text = self.plain(fn.children, line)
+        if not text.strip():
+            raise MarkupError("пустая сноска <fn></fn>", line=line)
+        return text
 
     def plain(self, inlines: list[Inline], line: int) -> str:
         return "".join(text for text, _props in self.segments(inlines, line))
@@ -127,11 +169,11 @@ def _as_single_note(content: TextContent) -> TextContent:
 
 
 class _Renderer:
-    def __init__(self, doc: Any, resolver: ObjectResolver) -> None:
+    def __init__(self, doc: Any, resolver: ObjectResolver, state: MarkupState) -> None:
         self.doc = doc
         self.cfg = doc.config
         self.objects = resolver
-        self.c = _Content(self.cfg)
+        self.c = _Content(self.cfg, state.ids)
         self.line = 0
         self._dispatch: dict[type, Callable[[Any], None]] = {
             Heading: self.heading,
@@ -175,14 +217,34 @@ class _Renderer:
         kwargs: dict[str, Any] = {}
         if node.align is not None:
             kwargs["align"] = node.align
-        content = self.c.content(node.content, node.line)
         if node.style is not None:
-            self.doc.add_text(content, style=node.style, **kwargs)
-        else:
-            self.doc.add_text(content, **kwargs)
+            kwargs["style"] = node.style
+        self._text_with_notes(node.content, node.line, kwargs)
 
     def point(self, node: Point) -> None:
-        self.doc.add_point(self.c.content(node.content, node.line))
+        parts = self.c.content_with_notes(node.content, node.line)
+        if len(parts) == 1:
+            self.doc.add_point(parts[0])
+        else:
+            self._add_with_notes(parts, node.line, {"style": self.cfg.elements.headings.point})
+
+    def _text_with_notes(self, inlines: list[Inline], line: int, kwargs: dict[str, Any]) -> None:
+        parts = self.c.content_with_notes(inlines, line)
+        if len(parts) == 1:
+            self.doc.add_text(parts[0], **kwargs)
+        else:
+            self._add_with_notes(parts, line, kwargs)
+
+    def _add_with_notes(self, parts: list[Any], line: int, kwargs: dict[str, Any]) -> None:
+        """Абзац со сносками: текст до первой сноски -> ``add_text``; затем для каждой сноски ``add_footnote``
+        (знак встаёт в конец уже набранного текста) и остаток текста через ``add_rich_runs`` (те же run-ы, что у
+        ``add_text``)."""
+        p = self.doc.add_text(parts[0], **kwargs)
+        for k in range(1, len(parts), 2):
+            self.doc.add_footnote(p, self.c.footnote_text(parts[k], line))
+            following = parts[k + 1]
+            if following:
+                add_rich_runs(p, following)
 
     def _list_items(self, nodes: list[ListNode], line: int) -> list[Any]:
         items: list[Any] = []
@@ -259,7 +321,7 @@ class _Renderer:
         if node.title is not None:
             if number is None:
                 raise MarkupError(
-                    "у таблицы есть title, но нет номера: название выводится только вместе с номером (задайте n=…)",
+                    "у таблицы есть title, но нет номера (n=none): название выводится только вместе с номером",
                     line=node.line,
                 )
             kwargs["caption_title"] = self.c.plain(node.title, node.line)
@@ -319,10 +381,11 @@ def render_nodes(
     *,
     base_dir: str | Path | None = None,
     objects: dict[str, Any] | None = None,
+    state: MarkupState | None = None,
 ) -> None:
-    """Вызвать ``doc.add_*`` для каждого узла по порядку документа."""
+    """Вызвать ``doc.add_*`` для каждого узла по порядку документа (``state`` — id -> номер для ``<ref/>``)."""
     with ObjectResolver(objects, base_dir) as resolver:
-        renderer = _Renderer(doc, resolver)
+        renderer = _Renderer(doc, resolver, state if state is not None else MarkupState())
         for node in nodes:
             renderer.node(node)
 

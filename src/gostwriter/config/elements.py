@@ -573,6 +573,20 @@ class ConversionSpec:
 
 
 # ======================================================================================
+# Разметка GWML (gostwriter.markup)
+# ======================================================================================
+
+
+@dataclass
+class MarkupSpec:
+    """Параметры разметки GWML: схема автонумерации и типографика. На XML ``add_*`` не влияет."""
+
+    numbering: str = "continuous"     # "continuous" (1, 2, 3) | "by_section" (1.1, 1.2, 2.1)
+    number_sep: str = "."             # разделитель в номере: "2.3", "А.1"
+    typographic_dash: bool = True     # " -- " -> cfg.dash_char, "1--5" -> cfg.range_dash_char
+
+
+# ======================================================================================
 # Корневой объект elements
 # ======================================================================================
 
@@ -596,3 +610,4 @@ class Elements:
     callout: CalloutSpec = field(default_factory=CalloutSpec)
     nir: NirSpec = field(default_factory=NirSpec)
     conversion: ConversionSpec = field(default_factory=ConversionSpec)
+    markup: MarkupSpec = field(default_factory=MarkupSpec)

@@ -218,10 +218,10 @@ def test_module_level_write_error_label():
     assert str(ei.value).startswith("test_markup_render.py:") and ":3:1:" in str(ei.value)
 
 
-def test_ref_not_rendered_yet_is_clear_error():
-    with pytest.raises(MarkupError, match=r"<ref/> пока не поддерживаются") as ei:
+def test_ref_to_unknown_id_is_error_with_position():
+    with pytest.raises(MarkupError, match="неизвестный id «tab:a»") as ei:
         new_doc().write("текст <ref tab:a/>")
-    assert ei.value.line == 1
+    assert (ei.value.line, ei.value.col) == (1, 7)
 
 
 def test_conflicting_character_styles_are_error():

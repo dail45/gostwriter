@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from gostwriter.markup import MarkupError
-from gostwriter.markup.ast import Footnote, Ref, Styled, Text
+from gostwriter.markup.ast import Dash, Footnote, Ref, Styled, Text
 from gostwriter.markup.inline import Joined, parse_inline
 
 
@@ -15,6 +15,8 @@ def ser(nodes) -> str:
     for n in nodes:
         if isinstance(n, Text):
             out.append(n.text)
+        elif isinstance(n, Dash):
+            out.append(f"<--:{n.kind}>")
         elif isinstance(n, Ref):
             out.append(f"<ref:{n.target}>")
         elif isinstance(n, Footnote):
@@ -75,7 +77,7 @@ def p(text, ctx="full"):
         ("**a <sup>2</sup>**", "[b:a [sup:2]]"),
         ("a <ref tab:kpi/> b", "a <ref:tab:kpi> b"),
         ("<ref fig:1.2-a/>", "<ref:fig:1.2-a>"),
-        ("a -- b 1--5", "a -- b 1--5"),         # в фазе 1 «--» остаётся текстом
+        ("a -- b 1--5", "a <--:em> b 1<--:range>5"),
         ("a > b", "a > b"),
         ("{фигурные} скобки", "{фигурные} скобки"),
     ],
