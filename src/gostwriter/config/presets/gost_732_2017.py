@@ -7,6 +7,25 @@ from ..doc_config import DocConfig
 from ..page import Margins
 from . import _common as common
 
+PRESET = {
+    "name": "gost_732_2017",
+    "title": "ГОСТ 7.32-2017 (отчёт о НИР)",
+    "description": (
+        "Базовый стандарт для отчётов о НИР и технических отчётов: поля 20/20/30/15 мм "
+        "(10 мм с amendment_right_10mm=True), номер страницы внизу по центру без шифра, "
+        "заголовки строчными с абзацного отступа 1,25 см, без разрядки и рамок листинга."
+    ),
+    "when_to_use": (
+        "По умолчанию для любых отчётов о НИР, технических отчётов, пояснительных записок и документов, "
+        "если не запрошен другой конкретный стандарт или вуз."
+    ),
+    "aliases": ["gost", "gost_732", "7.32_2017", "nir"],
+    "base": None,
+    "options": {
+        "amendment_right_10mm": "bool — правое поле 10 мм вместо 15 мм (поправка ИУС № 12-2018)",
+    },
+}
+
 
 def gost_732_2017(basics: Basics | None = None, *, amendment_right_10mm: bool = False) -> DocConfig:
     """Собрать ``DocConfig`` по ГОСТ 7.32-2017; ``amendment_right_10mm`` — правое поле 10 мм вместо 15 мм."""
@@ -52,3 +71,6 @@ def gost_732_2017(basics: Basics | None = None, *, amendment_right_10mm: bool = 
 
     common.finalize(cfg)
     return cfg
+
+
+build = gost_732_2017

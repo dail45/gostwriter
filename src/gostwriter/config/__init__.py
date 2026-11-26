@@ -45,7 +45,21 @@ from .elements import (
 from .errors import ConfigError
 from .numbering import NumberingDef, NumberingLevel, nested_indent_dxa
 from .page import DocCodeSpec, HeaderFooterSpec, Margins, PageConfig, PageNumberSpec, WordSettings
-from .presets import available_presets, get_preset, register_preset
+from .presets import (
+    ENV_USER_PRESETS_DIR,
+    PresetInfo,
+    available_presets,
+    get_preset,
+    get_preset_info,
+    install_preset_file,
+    list_presets,
+    refresh_presets,
+    register_preset,
+    remove_preset_file,
+    scaffold_preset_file,
+    user_presets_dir,
+    validate_preset_file,
+)
 from .presets.gost_732_2017 import gost_732_2017
 from .presets.vkr_dik_2018 import vkr_dik_2018
 from .primitives import (
@@ -92,7 +106,11 @@ __all__ = [
     "ListKindSpec", "ListPunctuation", "ListsSpec", "MarkupSpec", "NirAbstractSpec", "NirDefaults", "NirExecutorsSpec",
     "NirSpec", "NirTermsSpec", "NirTitlePageSpec", "NoteSpec", "Spacer", "TableSpec", "TocSpec",
     # пресеты
-    "presets", "available_presets", "get_preset", "register_preset", "gost_732_2017", "vkr_dik_2018",
+    "presets", "PresetInfo", "ENV_USER_PRESETS_DIR",
+    "available_presets", "list_presets", "get_preset", "get_preset_info",
+    "register_preset", "refresh_presets", "user_presets_dir",
+    "validate_preset_file", "install_preset_file", "remove_preset_file", "scaffold_preset_file",
+    "gost_732_2017", "vkr_dik_2018",
     # TOML v2
     "load_config", "dump_toml",
 ]
