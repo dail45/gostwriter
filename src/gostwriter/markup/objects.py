@@ -13,6 +13,12 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from ..authoring.nir_elements import (
+    ExecutorEntry,
+    ExecutorGroup,
+    NirAbstractData,
+    NirTitlePageData,
+)
 from ..authoring.text import Span, TextContent
 from .ast import ObjRef
 from .errors import MarkupError
@@ -149,3 +155,46 @@ class ObjectResolver:
         if not callable(value):
             raise self._type_error(ref, "ожидалась функция doc -> None", value)
         return value
+
+    def nir_data(self, kind: str, ref: ObjRef) -> Any:
+        value = self.get(ref)
+        if kind == "title-page":
+            if not isinstance(value, NirTitlePageData):
+                raise self._type_error(ref, "ожидался объект NirTitlePageData", value)
+            return value
+        if kind == "abstract":
+            if not isinstance(value, NirAbstractData):
+                raise self._type_error(ref, "ожидался объект NirAbstractData", value)
+            return value
+        if kind == "executors":
+            if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+                raise self._type_error(ref, "ожидался список ExecutorGroup или ExecutorEntry", value)
+            items = list(value)
+            for i, item in enumerate(items):
+                if not isinstance(item, (ExecutorGroup, ExecutorEntry)):
+                    raise MarkupError(
+                        f"@{ref.name}[{i}]: ожидался ExecutorGroup или ExecutorEntry, получено {type(item).__name__}",
+                        line=ref.line,
+                        col=ref.col,
+                    )
+            return items
+        if kind in ("terms", "abbreviations"):
+            if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+                raise self._type_error(ref, "ожидался список пар (термин, определение)", value)
+            pairs: list[tuple[str, str]] = []
+            for i, item in enumerate(value):
+                if (
+                    isinstance(item, (str, bytes))
+                    or not isinstance(item, Sequence)
+                    or len(item) != 2
+                    or not isinstance(item[0], str)
+                    or not isinstance(item[1], str)
+                ):
+                    raise MarkupError(
+                        f"@{ref.name}[{i}]: ожидалась пара строк (ключ, значение)",
+                        line=ref.line,
+                        col=ref.col,
+                    )
+                pairs.append((item[0], item[1]))
+            return pairs
+        raise AssertionError(f"неизвестный НИР-тег: {kind}")  # pragma: no cover

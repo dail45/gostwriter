@@ -9,6 +9,7 @@ from ..enums import ListKind
 from .ast import ListNode
 from .errors import MarkupError
 from .inline import Joined, parse_inline
+from .source import InterpMap
 
 _MARKER = r"(-|[а-яёa-z]\)|\d+\))"
 MARKER_RE = re.compile(rf"^( *){_MARKER} +(\S.*?)\s*$")
@@ -58,6 +59,7 @@ def parse_list(
     dash_only: bool = False,
     allow_nested: bool = True,
     kind_override: ListKind | None = None,
+    interps: InterpMap | None = None,
 ) -> list[ListNode]:
     """Построить дерево списка из пар ``(номер строки, строка с отступом)``.
 
@@ -75,7 +77,7 @@ def parse_list(
         else:
             _add_continuation(b, lineno, line)
     for item in b.all_items:
-        item.node.content = parse_inline(Joined(item.pieces), ctx)
+        item.node.content = parse_inline(Joined(item.pieces), ctx, interps=interps)
     return b.root
 
 

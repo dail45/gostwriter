@@ -80,12 +80,12 @@ def test_prepare_rejects_non_string():
         prepare(123)
 
 
-def test_prepare_template_not_supported_yet():
+def test_prepare_rejects_arbitrary_template_like_object():
     class FakeTemplate:
         strings = ("a",)
         interpolations = ()
 
-    with pytest.raises(MarkupError, match="t-string"):
+    with pytest.raises(MarkupError, match="ожидалась строка"):
         prepare(FakeTemplate())
 
 

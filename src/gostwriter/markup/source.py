@@ -1,4 +1,4 @@
-"""Подготовка исходного текста разметки: первая пустая строка, dedent, CRLF, табы в отступах."""
+"""Подготовка исходного текста разметки: первая пустая строка, dedent, CRLF, табы в отступах, t-string (3.14+)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,21 @@ from typing import Any
 
 from .errors import DEFAULT_SOURCE, MarkupError
 
+try:
+    from string.templatelib import Template  # Python 3.14+ (PEP 750)
+except ImportError:  # pragma: no cover
+    Template = None  # type: ignore[assignment,misc]
+
 _CODE_OPEN = re.compile(r"<code(?=[\s>/])")
 _CODE_CLOSE = "</code>"
+
+SENTINEL_START = "\ue000"
+SENTINEL_END = "\ue001"
+SENTINEL_RE = re.compile(r"\ue000(\d+)\ue001")
+SENTINEL_FULL_RE = re.compile(r"^\ue000(\d+)\ue001$")
+
+InterpEntry = tuple[Any, str | None, str]  # (value, conversion, format_spec)
+InterpMap = dict[str, InterpEntry]
 
 
 @dataclass
@@ -25,27 +38,63 @@ class Prepared:
     objects: dict[str, Any] = field(default_factory=dict)
     source: str = DEFAULT_SOURCE
     first_line: int = 1
+    interps: InterpMap = field(default_factory=dict)
+
+
+def format_interp(interps: InterpMap, key: str, *, source: str = DEFAULT_SOURCE) -> str:
+    """Отформатировать интерполяцию t-string для текстового контекста с учётом ``conversion`` и ``format_spec``."""
+    value, conv, spec = interps[key]
+    if conv == "r":
+        value = repr(value)
+    elif conv == "s":
+        value = str(value)
+    elif conv == "a":
+        value = ascii(value)
+    try:
+        return format(value, spec) if spec else str(value)
+    except Exception as exc:
+        raise MarkupError(f"ошибка форматирования подстановки t-string: {exc}", source=source) from exc
+
+
+def resolve_interps(text: str, interps: InterpMap | None, *, source: str = DEFAULT_SOURCE) -> str:
+    """Заменить все сентинелы t-string в ``text`` на их отформатированные строковые значения."""
+    if not interps or SENTINEL_START not in text:
+        return text
+    return SENTINEL_RE.sub(lambda m: format_interp(interps, m.group(1), source=source), text)
 
 
 def prepare(markup: Any, objects: dict[str, Any] | None = None, *, source: str = DEFAULT_SOURCE) -> Prepared:
     """Привести ``markup`` к виду для разбора.
 
-    Строка: ``\r\n``/``\r`` -> ``\n``; если первая строка пустая — отбрасывается; затем ``textwrap.dedent``.
+    Строка: ``\\r\\n``/``\\r`` -> ``\\n``; если первая строка пустая — отбрасывается; затем ``textwrap.dedent``.
     Таб в отступе строки — ошибка (иначе вложенность списков неоднозначна), кроме содержимого ``<code>``.
-    Не-строка (шаблон t-string, PEP 750) — точка расширения фазы 4: сейчас ``MarkupError``.
+    На Python 3.14+ принимается ``string.templatelib.Template`` (t-string): интерполяции заменяются
+    сентинелами ``\\ue000{N}\\ue001``, а значения складываются в ``objects['__t{N}']``.
     """
     objs = dict(objects or {})
     if isinstance(markup, str):
         text, first_line = _normalize_str(markup, source)
         return Prepared(text, objs, source, first_line)
-    if hasattr(markup, "strings") and hasattr(markup, "interpolations"):
+    if Template is not None and isinstance(markup, Template):
         return _prepare_template(markup, objs, source)
     raise MarkupError(f"ожидалась строка разметки, получено: {type(markup).__name__}", source=source)
 
 
 def _prepare_template(template: Any, objects: dict[str, Any], source: str) -> Prepared:
-    """Фаза 4: интерполяции -> сентинелы ``{N}`` + ``objects['__tN']``; здесь пока не поддерживается."""
-    raise MarkupError("шаблонные строки (t-string) пока не поддерживаются", source=source)
+    parts: list[str] = []
+    interps: InterpMap = {}
+    for idx, s in enumerate(template.strings):
+        if SENTINEL_START in s or SENTINEL_END in s:
+            raise MarkupError("в тексте разметки встретился зарезервированный символ", source=source)
+        parts.append(s)
+        if idx < len(template.interpolations):
+            interp = template.interpolations[idx]
+            key = str(idx)
+            objects[f"__t{key}"] = interp.value
+            interps[key] = (interp.value, interp.conversion, interp.format_spec)
+            parts.append(f"{SENTINEL_START}{key}{SENTINEL_END}")
+    text, first_line = _normalize_str("".join(parts), source)
+    return Prepared(text, objects, source, first_line, interps)
 
 
 def _normalize_str(markup: str, source: str) -> tuple[str, int]:

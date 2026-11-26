@@ -17,9 +17,10 @@ from typing import Iterable
 from .ast import Dash, Footnote, Inline, Ref, Styled, Text
 from .attrs import BLOCK_TAGS, INLINE_TAGS, ParsedAttrs, parse_attrs, scan_tag
 from .errors import MarkupError
+from .source import SENTINEL_RE, SENTINEL_START, InterpMap, format_interp, resolve_interps
 
 ESCAPABLE = frozenset("\\*`<>|^-@{}")
-_SPECIAL = re.compile(r"[\\*`<-]")
+_SPECIAL = re.compile(r"[\\*`<\ue000-]")
 _ID = re.compile(r"[\w:.-]+")
 _CTX_WHERE = {
     "plain": "заголовках, названиях и подписях (там допустимы только текст, экранирование и <ref/>)",
@@ -63,11 +64,18 @@ class _Frame:
     attrs: ParsedAttrs | None = None
 
 
-def parse_inline(src: Joined | str, ctx: str = "full", *, line: int = 1, col: int = 1) -> list[Inline]:
+def parse_inline(
+    src: Joined | str,
+    ctx: str = "full",
+    *,
+    line: int = 1,
+    col: int = 1,
+    interps: InterpMap | None = None,
+) -> list[Inline]:
     """Разобрать строчную разметку. ``src`` — строка (позиция ``line:col``) или ``Joined`` многострочного абзаца."""
     if isinstance(src, str):
         src = Joined.single(src, line, col)
-    return _Parser(src, ctx).run()
+    return _Parser(src, ctx, interps).run()
 
 
 def append_inline(children: list[Inline], node: Inline) -> None:
@@ -84,10 +92,11 @@ def append_inline(children: list[Inline], node: Inline) -> None:
 
 
 class _Parser:
-    def __init__(self, src: Joined, ctx: str) -> None:
+    def __init__(self, src: Joined, ctx: str, interps: InterpMap | None = None) -> None:
         self.src = src
         self.text = src.text
         self.ctx = ctx
+        self.interps = interps or {}
         self.stack: list[_Frame] = [_Frame("root")]
 
     # --- утилиты ---
@@ -132,9 +141,20 @@ class _Parser:
                 i = self.code(i)
             elif ch == "-":
                 i = self.dash(i)
+            elif ch == SENTINEL_START:
+                i = self.interp(i)
             else:
                 i = self.angle(i)
         return self.finish()
+
+    def interp(self, i: int) -> int:
+        if self.interps:
+            m = SENTINEL_RE.match(self.text, i)
+            if m is not None and m.group(1) in self.interps:
+                self.add_text(format_interp(self.interps, m.group(1)))
+                return m.end()
+        self.add_text(self.text[i])
+        return i + 1
 
     def escape(self, i: int) -> int:
         if i + 1 >= len(self.text):
@@ -174,7 +194,7 @@ class _Parser:
         j = self.text.find("`", i + 1)
         if j < 0:
             raise self.err("не закрыт обратный апостроф «`»", i)
-        content = self.text[i + 1:j]
+        content = resolve_interps(self.text[i + 1:j], self.interps)
         if not content:
             raise self.err("пустой фрагмент кода ``", i)
         append_inline(self.top().children, Styled([Text(content)], style="inline_code"))
@@ -240,6 +260,8 @@ class _Parser:
     def angle(self, i: int) -> int:
         text = self.text
         nxt = text[i + 1] if i + 1 < len(text) else ""
+        if self.interps and (nxt == SENTINEL_START or text.startswith(f"</{SENTINEL_START}", i)):
+            raise self.err("подстановка t-string в имени тега не допускается", i)
         if not (nxt == "/" or "a" <= nxt <= "z"):
             self.add_text("<")
             return i + 1
@@ -268,7 +290,7 @@ class _Parser:
         if name == "fn" and self.ctx != "full":
             raise self.err("<fn> разрешена только в абзацах (обычный, <p>, <point>)", i)
         line, col = self.src.locate(tag.body_start)
-        attrs = parse_attrs(name, tag.body, line=line, col=col, inline=True)
+        attrs = parse_attrs(name, tag.body, line=line, col=col, inline=True, interps=self.interps)
         if name == "ref":
             if not tag.self_closing:
                 raise self.err("<ref ID/> должен быть самозакрывающимся", i)

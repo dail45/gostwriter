@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from .ast import ObjRef
 from .errors import MarkupError
+from .source import SENTINEL_FULL_RE, SENTINEL_START, InterpMap, resolve_interps
 
 _TAG_START = re.compile(r"(</?)([a-z][a-z0-9-]*)")
 _ATTR_NAME = re.compile(r"[a-z][a-z0-9-]*")
@@ -63,7 +64,7 @@ BLOCK_SCHEMAS: dict[str, dict[str, A]] = {
     "callout": {"title": A("str", True), "width": FLOAT},
     "call": {"fn": A("obj", True)},
     "include": {"src": STR},
-    "title-page": dict(_NIR),
+    "title-page": {"data": A("obj", True)},
     "executors": dict(_NIR),
     "abstract": dict(_NIR),
     "terms": dict(_NIR),
@@ -173,7 +174,15 @@ class _Raw:
     start: int  # смещение начала значения (вместе с кавычкой)
 
 
-def parse_attrs(tag: str, body: str, *, line: int, col: int, inline: bool = False) -> ParsedAttrs:
+def parse_attrs(
+    tag: str,
+    body: str,
+    *,
+    line: int,
+    col: int,
+    inline: bool = False,
+    interps: InterpMap | None = None,
+) -> ParsedAttrs:
     """Разобрать атрибуты тега ``tag``; ``body`` начинается в позиции ``line:col`` (может содержать переводы строк).
 
     Строго: неизвестный атрибут, дубль, неверный тип, пропущенный обязательный — ``MarkupError`` с колонкой.
@@ -200,12 +209,14 @@ def parse_attrs(tag: str, body: str, *, line: int, col: int, inline: bool = Fals
         if tag in POSITIONAL_TAGS and first and not has_eq:
             raw, i = _read_value(body, i, err)
             first = False
-            result.positional = raw.text
+            result.positional = resolve_interps(raw.text, interps)
             result.positional_pos = locate(body, start, line, col)
             if i < n and not body[i].isspace():
                 raise err("после значения ожидался пробел", i)
             continue
         first = False
+        if interps and body[i] == SENTINEL_START:
+            raise err("подстановка t-string в имени атрибута не допускается", i)
         if m is None:
             raise err("ожидалось имя атрибута", i)
         name = m.group(0)
@@ -227,7 +238,7 @@ def parse_attrs(tag: str, body: str, *, line: int, col: int, inline: bool = Fals
             raise err("после значения атрибута ожидался пробел", i)
 
     for name, raw in raws.items():
-        result.values[name] = _coerce(tag, name, schema[name], raw, result.positions[name])
+        result.values[name] = _coerce(tag, name, schema[name], raw, result.positions[name], interps)
     for name, spec in schema.items():
         if spec.required and name not in result.values:
             raise MarkupError(f"у тега <{tag}> обязателен атрибут «{name}»", line=line, col=col)
@@ -248,7 +259,17 @@ def _read_value(body: str, i: int, err: Callable[[str, int], MarkupError]) -> tu
     return _Raw(m.group(0), False, i), m.end()
 
 
-def _coerce(tag: str, name: str, spec: A, raw: _Raw | None, pos: tuple[int, int]) -> Any:
+_INLINE_ATTRS = frozenset({("table", "title"), ("code", "caption")})
+
+
+def _coerce(
+    tag: str,
+    name: str,
+    spec: A,
+    raw: _Raw | None,
+    pos: tuple[int, int],
+    interps: InterpMap | None = None,
+) -> Any:
     line, col = pos
 
     def bad(msg: str) -> MarkupError:
@@ -260,7 +281,15 @@ def _coerce(tag: str, name: str, spec: A, raw: _Raw | None, pos: tuple[int, int]
         raise bad("требуется значение")
 
     text = raw.text
-    if text.startswith("@"):
+    if interps:
+        sm = SENTINEL_FULL_RE.match(text)
+        if sm is not None and spec.kind in ("obj", "pathobj"):
+            return ObjRef(f"__t{sm.group(1)}", line, col)
+        # Для inline-атрибутов (title у table / caption у code) сентинел сохраняется до parse_inline.
+        if not (spec.kind == "str" and (tag, name) in _INLINE_ATTRS):
+            text = resolve_interps(text, interps)
+
+    if not (interps and raw.text.startswith(SENTINEL_START)) and text.startswith("@"):
         if spec.kind not in ("obj", "pathobj"):
             raise bad("ссылка на объект @имя здесь не допускается (литеральная «@» пишется как \\@)")
         ident = text[1:]

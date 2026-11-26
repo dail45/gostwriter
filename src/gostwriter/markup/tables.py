@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from .ast import MERGE_LEFT, MERGE_UP, Cell, Merge
 from .errors import MarkupError
 from .inline import parse_inline
+from .source import InterpMap
 
 _SEPARATOR = re.compile(r"^={3,}$")
 ALIGN_NAMES = {"l": "left", "c": "center", "r": "right", "j": "justify"}
@@ -46,7 +47,13 @@ def split_row(text: str) -> list[tuple[str, int]]:
     return cells
 
 
-def parse_grid(rows: list[tuple[int, str]], *, has_rows_obj: bool, tag_line: int) -> Grid:
+def parse_grid(
+    rows: list[tuple[int, str]],
+    *,
+    has_rows_obj: bool,
+    tag_line: int,
+    interps: InterpMap | None = None,
+) -> Grid:
     """Разобрать строки сетки ``(номер строки, текст)`` в ``Grid``. Ошибки несут номер строки сетки."""
     for ln, text in rows:
         if not text.strip():
@@ -91,7 +98,7 @@ def parse_grid(rows: list[tuple[int, str]], *, has_rows_obj: bool, tag_line: int
                 elif text == "^":
                     row.append(Cell(MERGE_UP, ln, col))
                 else:
-                    row.append(Cell(parse_inline(text, "rich", line=ln, col=col) if text else [], ln, col))
+                    row.append(Cell(parse_inline(text, "rich", line=ln, col=col, interps=interps) if text else [], ln, col))
             out.append(row)
         return out
 

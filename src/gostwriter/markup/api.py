@@ -53,7 +53,7 @@ def _write(
     """Общая реализация ``write``: ``source`` уже вычислен вызывающим (кадр его вызывающего кода)."""
     try:
         prepared = prepare(markup, objects, source=source)
-        nodes = parse_blocks(prepared.text, prepared.first_line)
+        nodes = parse_blocks(prepared.text, prepared.first_line, interps=prepared.interps)
         # Нумерация считается на копии и фиксируется на документе после успешной проверки (дубли id, висячие
         # ссылки). Если упадёт уже сам рендер, документ остаётся частично заполненным, а счётчики — продвинутыми.
         state = get_state(doc).copy()

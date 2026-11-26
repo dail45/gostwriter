@@ -415,18 +415,21 @@ def test_toc_pagebreak_errors(text, msg):
 # --- общие правила тегов -----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "name",
-    ["formula", "where", "appendix", "callout", "call", "include",
-     "title-page", "executors", "abstract", "terms", "abbreviations"],
-)
+@pytest.mark.parametrize("name", ["include"])
 def test_later_phase_tags_are_recognised_but_unsupported(name):
     fails(f"<{name}/>", f"тег <{name}> пока не поддерживается", line=1, col=1)
 
 
-@pytest.mark.parametrize("child,parent", [("notes", "table"), ("legend", "figure")])
-def test_child_tags_are_only_valid_inside_parent(child, parent):
-    fails(f"<{child}>x</{child}>", f"тег <{child}> допустим только внутри <{parent}>", line=1, col=1)
+@pytest.mark.parametrize(
+    "child,msg",
+    [
+        ("notes", "внутри <table>"),
+        ("legend", "внутри <figure>"),
+        ("where", "сразу после <formula/>"),
+    ],
+)
+def test_child_tags_are_only_valid_inside_parent(child, msg):
+    fails(f"<{child}>x</{child}>", f"тег <{child}> допустим только {msg}", line=1, col=1)
 
 
 def test_unknown_block_level_tag_is_unknown_tag_error():

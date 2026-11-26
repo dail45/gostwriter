@@ -30,11 +30,11 @@ def number_attr(attrs: ParsedAttrs) -> tuple[str | None, bool]:
     return value, False
 
 
-def _plain_attr(attrs: ParsedAttrs, name: str, line: int) -> list[Inline] | None:
+def _plain_attr(attrs: ParsedAttrs, name: str, line: int, interps: Any = None) -> list[Inline] | None:
     if name not in attrs:
         return None
     ln, col = attrs.pos(name, (line, 1))
-    return parse_inline(attrs.get(name), "plain", line=ln, col=col)
+    return parse_inline(attrs.get(name), "plain", line=ln, col=col, interps=interps)
 
 
 def _split_notes(parser: Any, rows: list[tuple[int, str]]) -> tuple[list[list[Inline]], list[tuple[int, str]]]:
@@ -79,7 +79,7 @@ def parse_table(parser: Any, name: str, attrs: ParsedAttrs, body: _Body, line: i
         grid_rows.pop(0)
 
     rows_obj = attrs.get("rows")
-    grid = parse_grid(grid_rows, has_rows_obj=rows_obj is not None, tag_line=line)
+    grid = parse_grid(grid_rows, has_rows_obj=rows_obj is not None, tag_line=line, interps=parser.interps)
 
     wl, wc = attrs.pos("widths", (line, 1))
     widths = parse_widths(attrs.get("widths"), grid.ncols, wl, wc)
@@ -94,7 +94,7 @@ def parse_table(parser: Any, name: str, attrs: ParsedAttrs, body: _Body, line: i
         id=attrs.get("id"),
         n=n,
         no_number=no_number,
-        title=_plain_attr(attrs, "title", line),
+        title=_plain_attr(attrs, "title", line, parser.interps),
         grid_header=grid.header,
         grid_body=grid.body,
         rows_obj=rows_obj,
@@ -146,7 +146,7 @@ def parse_figure(parser: Any, name: str, attrs: ParsedAttrs, body: _Body, line: 
             i = j + 1
         if child in children:
             raise MarkupError(f"тег <{child}> в <figure> указан дважды", line=ln, col=1)
-        children[child] = parse_inline(parser._joined(child, inner_body, ln), "rich")
+        children[child] = parse_inline(parser._joined(child, inner_body, ln), "rich", interps=parser.interps)
 
     if not caption_pieces:
         raise MarkupError("у рисунка нет подписи: ожидался текст внутри <figure>", line=line, col=1)
@@ -158,7 +158,7 @@ def parse_figure(parser: Any, name: str, attrs: ParsedAttrs, body: _Body, line: 
         no_number=no_number,
         src=attrs.get("src"),
         width_mm=attrs.get("width"),
-        caption=parse_inline(Joined(caption_pieces), "rich"),
+        caption=parse_inline(Joined(caption_pieces), "rich", interps=parser.interps),
         legend=children.get("legend"),
         note=children.get("note"),
     )

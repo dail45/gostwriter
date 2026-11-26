@@ -15,6 +15,7 @@ from .ast import (
     UNSET,
     Code,
     Example,
+    Formula,
     Heading,
     Inline,
     ListBlock,
@@ -29,6 +30,8 @@ from .attrs import BLOCK_TAGS, SELF_CLOSING_BLOCK, ParsedAttrs, locate, parse_at
 from .errors import MarkupError
 from .inline import Joined, parse_inline
 from .lists import is_marker_line, parse_list
+from .source import SENTINEL_START, InterpMap, resolve_interps
+from .tag_blocks import parse_appendix, parse_call, parse_callout, parse_formula, parse_nir, parse_where
 from .tag_table import parse_figure, parse_table
 
 _TAG_NAME = re.compile(r"</?([a-z][a-z0-9-]*)")
@@ -37,21 +40,18 @@ _HEADING_FLAGS = re.compile(r"^(.*?) +\{([^{}\\]*)\}$")
 _TOC_LEVELS = re.compile(r"^([1-9])-([1-9])$")
 HEADING_FLAGS = ("unnumbered", "no-toc")
 
-# Тег -> (раздел плана). Распознаются, но рендер появится позже.
-_LATER_TAGS = frozenset(
-    {"formula", "where", "appendix", "callout", "call", "include",
-     "title-page", "executors", "abstract", "terms", "abbreviations"}
-)
-# Дочерние теги: допустимы только внутри родителя.
-_CHILD_ONLY = {"notes": "table", "legend": "figure"}
+# Теги будущих фаз (фаза 5). Распознаются, но пока дают понятную ошибку.
+_LATER_TAGS = frozenset({"include"})
+# Дочерние теги: допустимы только внутри/после родителя.
+_CHILD_ONLY = {"notes": ("table", "внутри <table>"), "legend": ("figure", "внутри <figure>"), "where": ("formula", "сразу после <formula/>")}
 
 # строка тела: (номер строки, колонка начала текста, текст)
 _Body = list[tuple[int, int, str]]
 
 
-def parse_blocks(text: str, first_line: int = 1) -> list[Node]:
+def parse_blocks(text: str, first_line: int = 1, *, interps: InterpMap | None = None) -> list[Node]:
     """Разобрать подготовленный текст (``source.prepare``); ``first_line`` — номер первой строки в исходнике."""
-    return _BlockParser(text.split("\n"), first_line).parse()
+    return _BlockParser(text.split("\n"), first_line, interps).parse()
 
 
 def _block_tag_name(line: str) -> str | None:
@@ -63,11 +63,12 @@ def _block_tag_name(line: str) -> str | None:
 
 
 class _BlockParser:
-    def __init__(self, lines: list[str], first_line: int) -> None:
+    def __init__(self, lines: list[str], first_line: int, interps: InterpMap | None = None) -> None:
         self.lines = lines
         self.first = first_line
         self.n = len(lines)
         self.i = 0
+        self.interps = interps or {}
 
     def ln(self, idx: int) -> int:
         return self.first + idx
@@ -80,8 +81,13 @@ class _BlockParser:
             line = self.lines[self.i]
             if not line.strip():
                 self.i += 1
+            elif self.interps and (line.startswith(f"<{SENTINEL_START}") or line.startswith(f"</{SENTINEL_START}")):
+                raise MarkupError("подстановка t-string в имени тега не допускается", line=self.ln(self.i), col=1)
             elif _block_tag_name(line):
-                nodes.append(self.block_tag())
+                node = self.block_tag()
+                if isinstance(node, Formula):
+                    self._maybe_attach_where(node)
+                nodes.append(node)
             elif line.startswith("#") and _HEADING.match(line):
                 nodes.append(self.heading())
             elif is_marker_line(line) and not line.startswith(" "):
@@ -89,6 +95,16 @@ class _BlockParser:
             else:
                 nodes.append(self.paragraph())
         return nodes
+
+    def _maybe_attach_where(self, node: Formula) -> None:
+        """Если сразу (или через одну пустую строку) идёт ``<where>…</where>``, прикрепить его к формуле."""
+        k = self.i
+        if k < self.n and not self.lines[k].strip():
+            k += 1
+        if k < self.n and _block_tag_name(self.lines[k]) == "where":
+            self.i = k
+            _name, _attrs, where_body, where_line = self._read_block_tag(allow_child="where")
+            node.where = parse_where(self, where_body, where_line)
 
     def _starts_new_block(self, line: str) -> bool:
         return not line.strip() or _block_tag_name(line) is not None or (
@@ -131,7 +147,7 @@ class _BlockParser:
                     )
         if not title.strip():
             raise MarkupError("пустой заголовок", line=lineno, col=1)
-        content = parse_inline(title, "plain", line=lineno, col=len(hashes) + len(spaces) + 1)
+        content = parse_inline(title, "plain", line=lineno, col=len(hashes) + len(spaces) + 1, interps=self.interps)
         no_toc = "no-toc" in flags
         # Библиотека различает только «без номера» и «без номера и вне оглавления»: {no-toc} подразумевает unnumbered.
         return Heading(
@@ -145,17 +161,17 @@ class _BlockParser:
     def list_block(self) -> ListBlock:
         start = self.i
         entries = self._collect_until_break()
-        return ListBlock(line=self.ln(start), items=parse_list(entries, ctx="rich"))
+        return ListBlock(line=self.ln(start), items=parse_list(entries, ctx="rich", interps=self.interps))
 
     def paragraph(self) -> Paragraph:
         start = self.i
         entries = self._collect_until_break()
         pieces = [(ln, 1 + (len(raw) - len(raw.lstrip())), raw.strip()) for ln, raw in entries]
-        return Paragraph(line=self.ln(start), content=parse_inline(Joined(pieces), "full"))
+        return Paragraph(line=self.ln(start), content=parse_inline(Joined(pieces), "full", interps=self.interps))
 
     # --- блочные теги ---
 
-    def block_tag(self) -> Node:
+    def _read_block_tag(self, *, allow_child: str | None = None) -> tuple[str, ParsedAttrs, _Body, int]:
         lines, n = self.lines, self.n
         start = self.i
         j = start
@@ -171,8 +187,8 @@ class _BlockParser:
         name, start_line = tag.name, self.ln(start)
         if tag.closing:
             raise MarkupError(f"закрывающий тег </{name}> без открывающего", line=start_line, col=1)
-        if name in _CHILD_ONLY:
-            raise MarkupError(f"тег <{name}> допустим только внутри <{_CHILD_ONLY[name]}>", line=start_line, col=1)
+        if name in _CHILD_ONLY and name != allow_child:
+            raise MarkupError(f"тег <{name}> допустим только {_CHILD_ONLY[name][1]}", line=start_line, col=1)
         if name in _LATER_TAGS:
             raise MarkupError(f"тег <{name}> пока не поддерживается", line=start_line, col=1)
 
@@ -186,7 +202,7 @@ class _BlockParser:
             raise MarkupError(f"тег <{name}> не может быть самозакрывающимся", line=start_line, col=1)
 
         aline, acol = locate(text, tag.body_start, start_line, 1)
-        attrs = parse_attrs(name, tag.body, line=aline, col=acol)
+        attrs = parse_attrs(name, tag.body, line=aline, col=acol, interps=self.interps)
 
         body: _Body = []
         if name in SELF_CLOSING_BLOCK:
@@ -218,6 +234,10 @@ class _BlockParser:
                 body = [(self.ln(x), 1, lines[x]) for x in range(j + 1, k)]
                 self.i = k + 1
 
+        return name, attrs, body, start_line
+
+    def block_tag(self) -> Node:
+        name, attrs, body, start_line = self._read_block_tag()
         return _HANDLERS[name](self, name, attrs, body, start_line)
 
     # --- обработчики тегов ---
@@ -239,16 +259,16 @@ class _BlockParser:
     def h_p(self, name: str, attrs: ParsedAttrs, body: _Body, line: int) -> Paragraph:
         return Paragraph(
             line=line,
-            content=parse_inline(self._joined(name, body, line), "full"),
+            content=parse_inline(self._joined(name, body, line), "full", interps=self.interps),
             style=attrs.get("style"),
             align=attrs.get("align"),
         )
 
     def h_point(self, name: str, attrs: ParsedAttrs, body: _Body, line: int) -> Point:
-        return Point(line=line, content=parse_inline(self._joined(name, body, line), "full"))
+        return Point(line=line, content=parse_inline(self._joined(name, body, line), "full", interps=self.interps))
 
     def h_code(self, name: str, attrs: ParsedAttrs, body: _Body, line: int) -> Code:
-        lines = textwrap.dedent("\n".join(t for _l, _c, t in body)).split("\n")
+        lines = textwrap.dedent("\n".join(resolve_interps(t, self.interps) for _l, _c, t in body)).split("\n")
         while lines and not lines[0].strip():
             lines.pop(0)
         while lines and not lines[-1].strip():
@@ -258,7 +278,7 @@ class _BlockParser:
         caption: list[Inline] | None = None
         if "caption" in attrs:
             cl, cc = attrs.pos("caption", (line, 1))
-            caption = parse_inline(attrs.get("caption"), "plain", line=cl, col=cc)
+            caption = parse_inline(attrs.get("caption"), "plain", line=cl, col=cc, interps=self.interps)
         return Code(line=line, lines=lines, caption=caption)
 
     def h_sources(self, name: str, attrs: ParsedAttrs, body: _Body, line: int) -> ListBlock:
@@ -266,7 +286,12 @@ class _BlockParser:
         if not entries:
             raise MarkupError("<sources> пуст: ожидались пункты «- …»", line=line, col=1)
         items = parse_list(
-            entries, ctx="rich", dash_only=True, allow_nested=False, kind_override=ListKind.BIBLIOGRAPHY
+            entries,
+            ctx="rich",
+            dash_only=True,
+            allow_nested=False,
+            kind_override=ListKind.BIBLIOGRAPHY,
+            interps=self.interps,
         )
         return ListBlock(line=line, items=items, bibliography=True)
 
@@ -275,7 +300,7 @@ class _BlockParser:
         if not entries:
             raise MarkupError(f"тег <{name}> пуст: ожидался текст или список «- …»", line=line, col=1)
         if is_marker_line(entries[0][1]):
-            nodes = parse_list(entries, ctx="rich", dash_only=True, allow_nested=False)
+            nodes = parse_list(entries, ctx="rich", dash_only=True, allow_nested=False, interps=self.interps)
             return [n.content for n in nodes], True
         for (l1, _a), (l2, _b) in zip(entries, entries[1:]):
             if l2 != l1 + 1:
@@ -283,7 +308,7 @@ class _BlockParser:
                     f"в <{name}> допустим один абзац или список «- …» (пустая строка внутри)", line=l2 - 1, col=1
                 )
         pieces = [(ln, 1 + (len(t) - len(t.lstrip())), t.strip()) for ln, t in entries]
-        return [parse_inline(Joined(pieces), "rich")], False
+        return [parse_inline(Joined(pieces), "rich", interps=self.interps)], False
 
     def h_note(self, name: str, attrs: ParsedAttrs, body: _Body, line: int) -> Note:
         items, plural = self._labeled(name, body, line)
@@ -329,4 +354,13 @@ _HANDLERS: dict[str, Callable[..., Node]] = {
     "pagebreak": _BlockParser.h_pagebreak,
     "table": parse_table,
     "figure": parse_figure,
+    "formula": parse_formula,
+    "appendix": parse_appendix,
+    "callout": parse_callout,
+    "call": parse_call,
+    "title-page": parse_nir,
+    "executors": parse_nir,
+    "abstract": parse_nir,
+    "terms": parse_nir,
+    "abbreviations": parse_nir,
 }

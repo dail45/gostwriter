@@ -11,20 +11,33 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..authoring.lists import ListItem
+from ..authoring.nir_elements import (
+    add_executors_list,
+    add_nir_abbreviations,
+    add_nir_abstract,
+    add_nir_terms,
+    add_nir_title_page,
+)
 from ..authoring.text import Span, TextContent, add_rich_runs
+from ..setup.styles import resolve_paragraph_style
 from .ast import (
     UNSET,
+    Appendix,
+    Call,
+    Callout,
     Code,
     Cell,
     Dash,
     Example,
     Figure,
     Footnote,
+    Formula,
     Heading,
     Inline,
     ListBlock,
     ListNode,
     Merge,
+    Nir,
     Node,
     Note,
     PageBreak,
@@ -187,6 +200,11 @@ class _Renderer:
             PageBreak: self.pagebreak,
             Table: self.table,
             Figure: self.figure,
+            Formula: self.formula,
+            Appendix: self.appendix,
+            Callout: self.callout,
+            Call: self.call,
+            Nir: self.nir,
         }
 
     def node(self, node: Node) -> None:
@@ -297,7 +315,7 @@ class _Renderer:
     # --- таблицы и рисунки ---
 
     @staticmethod
-    def _number(node: Table | Figure) -> str | None:
+    def _number(node: Table | Figure | Formula) -> str | None:
         """Номер объекта: вычисленный ``number`` (фаза 3) либо явный ``n``; ``n=none`` -> ``None``."""
         if node.no_number:
             return None
@@ -373,6 +391,68 @@ class _Renderer:
         if node.note is not None:
             kwargs["note_text"] = _as_single_note(self.c.content(node.note, node.line))
         self.doc.add_figure(path, self.c.content(node.caption, node.line), **kwargs)
+
+    # --- формулы, приложения, выноски, call, НИР ---
+
+    def formula(self, node: Formula) -> None:
+        assert node.omml is not None
+        omml = self.objects.omml(node.omml)
+        kwargs: dict[str, Any] = {}
+        number = self._number(node)
+        if number is not None:
+            kwargs["number_str"] = number
+        if node.punct:
+            kwargs["punct"] = node.punct
+        if node.where is not None:
+            kwargs["explication"] = [(self.c.content(sym, node.line), desc) for sym, desc in node.where]
+        self.doc.add_formula(omml, **kwargs)
+
+    def appendix(self, node: Appendix) -> None:
+        code = node.number if node.number is not None else (node.code or "А")
+        title = self.c.plain(node.title, node.line)
+        self.doc.add_appendix_heading(code, node.status, title)
+
+    def callout(self, node: Callout) -> None:
+        style_key = self.cfg.elements.callout.title_style
+        rendered_paras = [self.c.content(para, node.line) for para in node.paragraphs]
+
+        def _build(cell: Any, raw_doc: Any) -> None:
+            style = resolve_paragraph_style(raw_doc, style_key, self.cfg)
+            for content in rendered_paras:
+                p = cell.add_paragraph(style=style)
+                add_rich_runs(p, content)
+
+        kwargs: dict[str, Any] = {}
+        if node.width_mm is not None:
+            kwargs["width_mm"] = node.width_mm
+        self.doc.add_callout_box(node.title, _build, **kwargs)
+
+    def call(self, node: Call) -> None:
+        fn = self.objects.function(node.fn)
+        try:
+            fn(self.doc)
+        except MarkupError:
+            raise
+        except Exception as exc:
+            raise MarkupError(
+                f"@{node.fn.name}: ошибка при выполнении функции: {exc}",
+                line=node.fn.line,
+                col=node.fn.col,
+            ) from exc
+
+    def nir(self, node: Nir) -> None:
+        data = self.objects.nir_data(node.kind, node.data)
+        kwargs = dict(node.attrs)
+        if node.kind == "title-page":
+            add_nir_title_page(self.doc, data)
+        elif node.kind == "executors":
+            add_executors_list(self.doc, data, **kwargs)
+        elif node.kind == "abstract":
+            add_nir_abstract(self.doc, data, **kwargs)
+        elif node.kind == "terms":
+            add_nir_terms(self.doc, data, **kwargs)
+        elif node.kind == "abbreviations":
+            add_nir_abbreviations(self.doc, data, **kwargs)
 
 
 def render_nodes(
