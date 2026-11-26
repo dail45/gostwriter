@@ -262,6 +262,12 @@ class GostDocument:
         """Добавить постраничную сноску к указанному абзацу."""
         return self.footnotes.add_footnote(paragraph, text_str, mark=mark)
 
+    def write(self, markup, /, *, base_dir: str | Path | None = None, **objects: Any) -> None:
+        """Добавить содержимое из разметки GWML (``objects`` доступны в атрибутах как ``@name``)."""
+        from ..markup.api import _write, caller_source
+
+        _write(self, markup, base_dir=base_dir, objects=objects, source=caller_source(1))
+
     # --- Поиск, позиционная вставка и редактирование ---
 
     def find_paragraphs(self, query: str | None = None, **kwargs: Any):
