@@ -12,8 +12,9 @@ from docx.shared import Cm, Pt
 
 from ..enums import BuiltinParagraphStyle, CharacterStyle, ParagraphStyle
 from ..setup.styles import resolve_character_style, resolve_paragraph_style
-from ..setup.xml_utils import clear_numpr, set_numpr, suppress_paragraph_hyphens
-from ._context import unwrap_doc
+from ..setup.xml_utils import set_numpr, suppress_paragraph_hyphens
+from ._context import doc_config, unwrap_doc
+from ._util import to_wd_align
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,7 @@ TextContent = str | Sequence[TextSegment]
 
 def _apply_run_opts(r, doc, opts: dict[str, Any]) -> None:
     if opts.get("style"):
-        r.style = resolve_character_style(doc, opts["style"])
+        r.style = resolve_character_style(doc, opts["style"], doc_config(doc))
     if opts.get("bold") is not None:
         r.bold = opts["bold"]
     if opts.get("italic") is not None:
@@ -103,9 +104,9 @@ def add_rich_runs(paragraph, content: TextContent) -> None:
 def add_text(
     doc,
     content: TextContent = "",
-    style: ParagraphStyle | BuiltinParagraphStyle | str = ParagraphStyle.NORMAL,
+    style: ParagraphStyle | BuiltinParagraphStyle | str | None = None,
     *,
-    align: WD_ALIGN_PARAGRAPH | None = None,
+    align: WD_ALIGN_PARAGRAPH | str | None = None,
     space_before_pt: float | None = None,
     space_after_pt: float | None = None,
     first_line_cm: float | None = None,
@@ -117,9 +118,9 @@ def add_text(
     num_id: int | None = None,
     ilvl: int = 0,
 ):
-    """Вставить абзац текста с заданным стилем из Enum ParagraphStyle и опциональными переопределениями."""
-    raw_doc, _cfg, _nh, _fn = unwrap_doc(doc)
-    resolved_style = resolve_paragraph_style(raw_doc, style)
+    """Вставить абзац текста со стилем (ключ, Enum или имя; None — ``cfg.elements.body_style``) и переопределениями."""
+    raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
+    resolved_style = resolve_paragraph_style(raw_doc, style if style is not None else cfg.elements.body_style, cfg)
     p = raw_doc.add_paragraph(style=resolved_style)
 
     if content:
@@ -127,7 +128,7 @@ def add_text(
 
     pf = p.paragraph_format
     if align is not None:
-        p.alignment = align
+        p.alignment = to_wd_align(align)
     if space_before_pt is not None:
         pf.space_before = Pt(space_before_pt)
     if space_after_pt is not None:
@@ -162,27 +163,18 @@ def add_heading(
     in_toc: bool = True,
 ):
     """Вставить заголовок раздела, подраздела, пункта, подпункта или структурного элемента."""
+    _raw, cfg, _nh, _fn = unwrap_doc(doc)
+    spec = cfg.elements.headings
     if not numbered:
-        style = ParagraphStyle.HEADING_UNNUMBERED if in_toc else ParagraphStyle.HEADING_NO_TOC
-        return add_text(doc, title, style=style)
+        return add_text(doc, title, style=spec.unnumbered if in_toc else spec.no_toc)
 
-    if not 1 <= level <= 9:
-        raise ValueError(f"Уровень заголовка должен быть от 1 до 9, получено: {level}")
+    if not 1 <= level <= spec.max_level:
+        raise ValueError(f"Уровень заголовка должен быть от 1 до {spec.max_level}, получено: {level}")
 
-    heading_styles = (
-        ParagraphStyle.HEADING_1,
-        ParagraphStyle.HEADING_2,
-        ParagraphStyle.HEADING_3,
-        ParagraphStyle.HEADING_4,
-        ParagraphStyle.HEADING_5,
-        ParagraphStyle.HEADING_6,
-        ParagraphStyle.HEADING_7,
-        ParagraphStyle.HEADING_8,
-        ParagraphStyle.HEADING_9,
-    )
-    return add_text(doc, title, style=heading_styles[level - 1])
+    return add_text(doc, title, style=spec.levels[level - 1])
 
 
 def add_point(doc, content: TextContent):
-    """Вставить нумерованный пункт без заголовка (стиль ParagraphStyle.POINT)."""
-    return add_text(doc, content, style=ParagraphStyle.POINT)
+    """Вставить нумерованный пункт без заголовка (стиль ``cfg.elements.headings.point``)."""
+    _raw, cfg, _nh, _fn = unwrap_doc(doc)
+    return add_text(doc, content, style=cfg.elements.headings.point)

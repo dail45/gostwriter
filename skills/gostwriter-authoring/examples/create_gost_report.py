@@ -14,6 +14,7 @@ from gostwriter import (
     ExecutorGroup,
     NirAbstractData,
     NirTitlePageData,
+    ListItem,
     Span,
     StandardPreset,
     SupervisorEntry,
@@ -136,13 +137,13 @@ def build_sample_gost_report(out_path: str | Path) -> Path:
     doc.add_heading("1 Аналитический обзор и архитектура решения", level=1)
     doc.add_heading("1.1 Требования к структуре перечислений", level=2)
     doc.add_text("Система поддерживает следующие уровни перечислений:")
-    doc.add_dash_list(["простое перечисление с дефисом", "перечисление со строчными буквами"], auto_punctuate=True)
-    doc.add_letter_list(
-        ["подготовка XML-шаблона", "проверка допустимого алфавита букв"],
-        auto_punctuate=True,
-    )
-    doc.add_digit_list(["инициализация конфигурации", "применение пресета ГОСТ 7.32-2017"], auto_punctuate=True)
-    doc.add_digit_list(["вложенный шаг внутри пункта с увеличенным отступом 1,75 см"], level=1)
+    # Пунктуация расставляется автоматически (auto_punctuate=True по умолчанию)
+    doc.add_dash_list(["простое перечисление с дефисом", "перечисление со строчными буквами"])
+    doc.add_letter_list(["подготовка XML-шаблона", "проверка допустимого алфавита букв"])
+    doc.add_digit_list([
+        "инициализация конфигурации",
+        ListItem("применение пресета ГОСТ 7.32-2017", ["вложенный шаг внутри пункта с увеличенным отступом 1,75 см"]),
+    ])
 
     p_fn = doc.add_text(
         ["Модуль экспорта ", Span("gostwriter.exporters", style=CharacterStyle.INLINE_CODE), " поддерживает оба формата."]
@@ -208,7 +209,7 @@ def build_sample_gost_report(out_path: str | Path) -> Path:
     # 8. Приложение (с валидацией кода по п. 6.17.4)
     app_code = validate_appendix_code("А")
     doc.add_appendix_heading(app_code, AppendixStatus.INFORMATIVE, "Пример программной конфигурации")
-    doc.add_text("Параметры пресета хранятся в структуре StyleConfig.")
+    doc.add_text("Параметры пресета хранятся в структуре DocConfig.")
 
     return doc.save(out_path)
 

@@ -56,7 +56,7 @@ def edit_and_standardize(out_path: str | Path) -> Path:
         # Открываем документ и сразу переводим в стандарт по умолчанию (ГОСТ 7.32-2017)
         doc = open_document(
             draft_path,
-            preset=StandardPreset.GOST_732_2017,
+            config=StandardPreset.GOST_732_2017,
             apply_preset=True,
             restyle_tables=True,
         )

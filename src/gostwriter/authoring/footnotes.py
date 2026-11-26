@@ -8,7 +8,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn
 from lxml import etree
 
-from ..enums import BuiltinParagraphStyle
+from ..config.elements import FootnoteSpec
 from ..setup.xml_utils import W_NS, order_rpr, set_fonts, set_sz
 
 RT_FOOTNOTES = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"
@@ -21,15 +21,21 @@ class FootnoteManager:
     def __init__(
         self,
         doc,
+        spec: FootnoteSpec | None = None,
         *,
-        closing_paren: bool = True,
-        font_name: str = "Times New Roman",
-        size_pt: float = 12.0,
+        styles=None,
+        closing_paren: bool | None = None,
+        font_name: str | None = None,
+        size_pt: float | None = None,
     ) -> None:
+        """``spec`` — ``cfg.elements.footnote`` (None — умолчания ``FootnoteSpec``); ``styles`` — ``cfg.styles``
+        (None — из ``doc._gostwriter_config``). ``closing_paren`` / ``font_name`` / ``size_pt`` — точечные подмены."""
         self.doc = doc
-        self.closing_paren = closing_paren
-        self.font_name = font_name
-        self.size_pt = size_pt
+        self.spec = spec if spec is not None else FootnoteSpec()
+        self.styles = styles
+        self.closing_paren = closing_paren if closing_paren is not None else self.spec.closing_paren
+        self.font_name = font_name if font_name is not None else self.spec.font
+        self.size_pt = size_pt if size_pt is not None else self.spec.size_pt
         self.next_id = 1
         self.footnotes_el = None
         self._part = None
@@ -77,11 +83,40 @@ class FootnoteManager:
         self._part = part
         self.doc.part.relate_to(part, RT_FOOTNOTES)
 
+    def _stylesheet(self):
+        if self.styles is not None:
+            return self.styles
+        cfg = getattr(self.doc, "_gostwriter_config", None)
+        return cfg.styles if cfg is not None else None
+
     def _footnote_style_id(self) -> str:
+        sheet = self._stylesheet()
+        sdef = sheet.get(self.spec.text_style) if sheet is not None else None
+        name = sdef.name if sdef is not None else self.spec.text_style
         try:
-            return self.doc.styles[BuiltinParagraphStyle.FOOTNOTE_TEXT.value].style_id
+            return self.doc.styles[name].style_id
         except KeyError:
-            return "FootnoteText"
+            return sdef.style_id if sdef is not None else "".join(ch for ch in name if ch.isalnum())
+
+    def _superscript_rpr(self):
+        """rPr знака сноски / закрывающей скобки: шрифт, кегль, (опционально) верхний индекс."""
+        rpr = OxmlElement("w:rPr")
+        set_fonts(rpr, self.font_name)
+        set_sz(rpr, self.size_pt)
+        if self.spec.mark_superscript:
+            va = OxmlElement("w:vertAlign")
+            va.set(qn("w:val"), "superscript")
+            rpr.append(va)
+        order_rpr(rpr)
+        return rpr
+
+    def _paren_run(self):
+        run = OxmlElement("w:r")
+        run.append(self._superscript_rpr())
+        t = OxmlElement("w:t")
+        t.text = self.spec.closing_paren_text
+        run.append(t)
+        return run
 
     def count_existing(self) -> int:
         """Вернуть число пользовательских сносок (w:id > 0) в документе."""
@@ -94,11 +129,26 @@ class FootnoteManager:
                 cnt += 1
         return cnt
 
-    def sync_format(self, *, closing_paren: bool, font_name: str, size_pt: float) -> int:
-        """Обновить формат существующих сносок (наличие скобки ')' и шрифт/кегль) при смене пресета."""
-        self.closing_paren = closing_paren
-        self.font_name = font_name
-        self.size_pt = size_pt
+    def sync_format(
+        self,
+        spec: FootnoteSpec | None = None,
+        *,
+        styles=None,
+        closing_paren: bool | None = None,
+        font_name: str | None = None,
+        size_pt: float | None = None,
+    ) -> int:
+        """Обновить формат существующих сносок (закрывающая скобка, шрифт/кегль, стиль) по новой ``FootnoteSpec``."""
+        if spec is not None:
+            self.spec = spec
+        if styles is not None:
+            self.styles = styles
+        self.closing_paren = closing_paren if closing_paren is not None else self.spec.closing_paren
+        self.font_name = font_name if font_name is not None else self.spec.font
+        self.size_pt = size_pt if size_pt is not None else self.spec.size_pt
+        closing_paren = self.closing_paren
+        font_name = self.font_name
+        size_pt = self.size_pt
         if self.footnotes_el is None:
             return 0
 
@@ -136,21 +186,9 @@ class FootnoteManager:
                 if ref_idx is not None:
                     next_run = runs[ref_idx + 1] if ref_idx + 1 < len(runs) else None
                     next_t = next_run.find(qn("w:t")) if next_run is not None else None
-                    has_paren_run = next_t is not None and (next_t.text or "") == ")"
+                    has_paren_run = next_t is not None and (next_t.text or "") == self.spec.closing_paren_text
                     if closing_paren and not has_paren_run:
-                        fr_paren = OxmlElement("w:r")
-                        frPr2 = OxmlElement("w:rPr")
-                        set_fonts(frPr2, font_name)
-                        set_sz(frPr2, size_pt)
-                        fva2 = OxmlElement("w:vertAlign")
-                        fva2.set(qn("w:val"), "superscript")
-                        frPr2.append(fva2)
-                        order_rpr(frPr2)
-                        fr_paren.append(frPr2)
-                        t_paren = OxmlElement("w:t")
-                        t_paren.text = ")"
-                        fr_paren.append(t_paren)
-                        runs[ref_idx].addnext(fr_paren)
+                        runs[ref_idx].addnext(self._paren_run())
                     elif not closing_paren and has_paren_run:
                         p.remove(next_run)
         return updated
@@ -164,9 +202,10 @@ class FootnoteManager:
         # Ссылка на сноску в основном тексте
         r = paragraph.add_run()
         rPr = r._r.get_or_add_rPr()
-        va = OxmlElement("w:vertAlign")
-        va.set(qn("w:val"), "superscript")
-        rPr.append(va)
+        if self.spec.mark_superscript:
+            va = OxmlElement("w:vertAlign")
+            va.set(qn("w:val"), "superscript")
+            rPr.append(va)
         fn_ref = OxmlElement("w:footnoteReference")
         fn_ref.set(qn("w:id"), str(fid))
         if mark is not None:
@@ -189,14 +228,7 @@ class FootnoteManager:
         fp.append(fpPr)
 
         fr_mark = OxmlElement("w:r")
-        frPr = OxmlElement("w:rPr")
-        set_fonts(frPr, self.font_name)
-        set_sz(frPr, self.size_pt)
-        fva = OxmlElement("w:vertAlign")
-        fva.set(qn("w:val"), "superscript")
-        frPr.append(fva)
-        order_rpr(frPr)
-        fr_mark.append(frPr)
+        fr_mark.append(self._superscript_rpr())
         if mark is not None:
             t_fmark = OxmlElement("w:t")
             t_fmark.text = mark
@@ -206,19 +238,7 @@ class FootnoteManager:
         fp.append(fr_mark)
 
         if self.closing_paren and mark is None:
-            fr_paren = OxmlElement("w:r")
-            frPr2 = OxmlElement("w:rPr")
-            set_fonts(frPr2, self.font_name)
-            set_sz(frPr2, self.size_pt)
-            fva2 = OxmlElement("w:vertAlign")
-            fva2.set(qn("w:val"), "superscript")
-            frPr2.append(fva2)
-            order_rpr(frPr2)
-            fr_paren.append(frPr2)
-            t_paren = OxmlElement("w:t")
-            t_paren.text = ")"
-            fr_paren.append(t_paren)
-            fp.append(fr_paren)
+            fp.append(self._paren_run())
 
         fr_txt = OxmlElement("w:r")
         frPr_txt = OxmlElement("w:rPr")
@@ -227,7 +247,7 @@ class FootnoteManager:
         fr_txt.append(frPr_txt)
         t_el = OxmlElement("w:t")
         t_el.set(qn("xml:space"), "preserve")
-        t_el.text = f" {text_str}"
+        t_el.text = f"{self.spec.leading_space}{text_str}"
         fr_txt.append(t_el)
         fp.append(fr_txt)
 

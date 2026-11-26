@@ -1,28 +1,23 @@
-"""Регистрация системы стилей, очистка галереи экспресс-стилей Word и резолвер стилей."""
+"""Запись системы стилей Word строго по данным ``DocConfig.styles``, очистка галереи экспресс-стилей и резолвер стилей."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from docx.enum.style import WD_STYLE_TYPE
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
-from ..config import StyleConfig
-from ..enums import (
-    BuiltinParagraphStyle,
-    CharacterStyle,
-    ParagraphStyle,
-    StandardPreset,
-)
-from .numbering import AbstractNumId
+from ..config import CharacterStyleDef, DocConfig, ParagraphStyleDef, RunProps
+from ..enums import BuiltinParagraphStyle, CharacterStyle, ParagraphStyle
 from .xml_utils import (
     clear_numpr,
     order_ppr,
     order_rpr,
     set_bool_xml,
+    set_char_spacing,
     set_color,
     set_fonts,
     set_lang,
@@ -32,21 +27,49 @@ from .xml_utils import (
     set_shading,
     set_sz,
     set_tabs,
+    set_val_xml,
 )
 
+_ALIGNMENT = {
+    "left": WD_ALIGN_PARAGRAPH.LEFT,
+    "center": WD_ALIGN_PARAGRAPH.CENTER,
+    "right": WD_ALIGN_PARAGRAPH.RIGHT,
+    "justify": WD_ALIGN_PARAGRAPH.JUSTIFY,
+}
+_LINE_RULE = {"exact": WD_LINE_SPACING.EXACTLY, "at_least": WD_LINE_SPACING.AT_LEAST}
 
-def resolve_paragraph_style(doc, style: ParagraphStyle | BuiltinParagraphStyle | str):
-    """Найти абзацный стиль в документе по Enum или отображаемому имени."""
+
+# --------------------------------------------------------------------------------------
+# Резолверы стилей документа
+# --------------------------------------------------------------------------------------
+
+
+def _config_of(doc, cfg: DocConfig | None) -> DocConfig | None:
+    return cfg if cfg is not None else getattr(doc, "_gostwriter_config", None)
+
+
+def resolve_paragraph_style(doc, style: ParagraphStyle | BuiltinParagraphStyle | str, cfg: DocConfig | None = None):
+    """Найти абзацный стиль в документе по ключу конфигурации, Enum или отображаемому имени Word."""
+    candidates: list[str] = []
+    cfg = _config_of(doc, cfg)
+    if cfg is not None:
+        try:
+            sdef = cfg.styles.paragraph.get(cfg.styles.key_of(style))
+        except KeyError:
+            sdef = None
+        if sdef is not None:
+            candidates.append(sdef.name)
+
     if isinstance(style, ParagraphStyle):
-        candidates = [style.value, style.display_name]
+        candidates += [style.value, style.display_name]
     elif isinstance(style, BuiltinParagraphStyle):
-        candidates = [style.value]
+        candidates.append(style.value)
     else:
         raw = str(style).strip()
         if raw.lower() in {"обычный", "normal"}:
-            candidates = ["Normal", "Обычный"]
+            candidates += ["Normal", "Обычный"]
         else:
-            candidates = [raw]
+            candidates.append(raw)
 
     for name in candidates:
         try:
@@ -56,117 +79,154 @@ def resolve_paragraph_style(doc, style: ParagraphStyle | BuiltinParagraphStyle |
     raise KeyError(f"Абзацный стиль {style!r} не найден в документе.")
 
 
-def resolve_character_style(doc, style: CharacterStyle | str):
-    """Найти символьный стиль в документе по Enum или отображаемому имени."""
+def resolve_character_style(doc, style: CharacterStyle | str, cfg: DocConfig | None = None):
+    """Найти символьный стиль в документе по ключу конфигурации, Enum или отображаемому имени Word."""
+    cfg = _config_of(doc, cfg)
+    if cfg is not None:
+        try:
+            cdef = cfg.styles.character.get(cfg.styles.key_of(style))
+        except KeyError:
+            cdef = None
+        if cdef is not None:
+            try:
+                return doc.styles[cdef.name]
+            except KeyError:
+                pass
     name = style.value if isinstance(style, CharacterStyle) else str(style).strip()
     return doc.styles[name]
 
 
-def _apply_para_props(
-    style,
-    *,
-    font_name: str = "Times New Roman",
-    size_pt: float = 14.0,
-    lang: str = "ru-RU",
-    bold: bool = False,
-    italic: bool = False,
-    all_caps: bool = False,
-    color: str = "000000",
-    align: WD_ALIGN_PARAGRAPH = WD_ALIGN_PARAGRAPH.JUSTIFY,
-    first_line_cm: float | None = 1.25,
-    left_cm: float | None = 0.0,
-    right_cm: float | None = 0.0,
-    space_before_pt: float = 0.0,
-    space_after_pt: float = 0.0,
-    line_spacing: float = 1.5,
-    keep_next: bool = False,
-    keep_lines: bool = False,
-    page_break_before: bool = False,
-    suppress_hyphens: bool = False,
-    widow_control: bool = True,
-    outline_lvl: int | None = None,
-    num_id: int | str | None = None,
-    ilvl: int = 0,
-    tabs: list[tuple] | None = None,
-    shading_fill: str | None = None,
-    borders: bool = False,
-    quick_style: bool = True,
-    priority: int = 10,
-) -> None:
-    style.quick_style = quick_style
-    style.priority = priority
-    style.hidden = False
-    style.unhide_when_used = False
+# --------------------------------------------------------------------------------------
+# Запись свойств
+# --------------------------------------------------------------------------------------
+
+
+def _apply_run_props(rPr, run: RunProps, *, complex_script: bool) -> None:
+    """Записать ``RunProps`` в ``w:rPr``; ``None`` — не писать. ``complex_script`` — парные ``bCs``/``iCs``."""
+    if run.font is not None:
+        set_fonts(rPr, run.font)
+    if run.size_pt is not None:
+        set_sz(rPr, run.size_pt)
+    if run.color is not None:
+        set_color(rPr, run.color)
+    if run.lang is not None:
+        set_lang(rPr, run.lang)
+    set_bool_xml(rPr, "w:b", run.bold)
+    if complex_script:
+        set_bool_xml(rPr, "w:bCs", run.bold)
+    set_bool_xml(rPr, "w:i", run.italic)
+    if complex_script:
+        set_bool_xml(rPr, "w:iCs", run.italic)
+    set_bool_xml(rPr, "w:caps", run.all_caps)
+    set_bool_xml(rPr, "w:smallCaps", run.small_caps)
+    if run.underline is not None:
+        set_val_xml(rPr, "w:u", "single" if run.underline else "none")
+    if run.superscript is not None:
+        set_val_xml(rPr, "w:vertAlign", "superscript" if run.superscript else "baseline")
+    if run.spacing_twips is not None:
+        set_char_spacing(rPr, run.spacing_twips)
+
+
+def _get_or_add(style_el, tag: str):
+    el = style_el.find(qn(tag))
+    if el is None:
+        el = OxmlElement(tag)
+        style_el.append(el)
+    return el
+
+
+def _apply_paragraph_def(style, sdef: ParagraphStyleDef, cfg: DocConfig, num_id_map: dict[str, int]) -> None:
+    """Записать определение абзацного стиля «как есть» (без слияния по ``base``)."""
+    style.quick_style = sdef.gallery
+    style.priority = sdef.priority
+    style.hidden = sdef.hidden
+    style.unhide_when_used = sdef.unhide_when_used
 
     st_el = style._element
-    pPr = st_el.find(qn("w:pPr"))
-    if pPr is None:
-        pPr = OxmlElement("w:pPr")
-        st_el.append(pPr)
-    rPr = st_el.find(qn("w:rPr"))
-    if rPr is None:
-        rPr = OxmlElement("w:rPr")
-        st_el.append(rPr)
+    pPr = _get_or_add(st_el, "w:pPr")
+    rPr = _get_or_add(st_el, "w:rPr")
 
-    set_fonts(rPr, font_name)
-    set_sz(rPr, size_pt)
-    set_color(rPr, color)
-    set_lang(rPr, lang)
-    set_bool_xml(rPr, "w:b", bold)
-    set_bool_xml(rPr, "w:bCs", bold)
-    set_bool_xml(rPr, "w:i", italic)
-    set_bool_xml(rPr, "w:iCs", italic)
-    set_bool_xml(rPr, "w:caps", all_caps)
+    _apply_run_props(rPr, sdef.run, complex_script=True)
 
+    para = sdef.para
     pf = style.paragraph_format
-    pf.alignment = align
-    if left_cm is not None:
-        pf.left_indent = Cm(left_cm)
-    else:
-        pf.left_indent = None
-    if right_cm is not None:
-        pf.right_indent = Cm(right_cm)
-    else:
-        pf.right_indent = None
-    if first_line_cm is not None:
-        pf.first_line_indent = Cm(first_line_cm)
-    else:
-        pf.first_line_indent = None
-
-    if first_line_cm is None and left_cm is None and right_cm is None:
+    if para.align is not None:
+        pf.alignment = _ALIGNMENT[para.align]
+    pf.left_indent = Cm(para.left_cm) if para.left_cm is not None else None
+    pf.right_indent = Cm(para.right_cm) if para.right_cm is not None else None
+    pf.first_line_indent = Cm(para.first_line_cm) if para.first_line_cm is not None else None
+    if para.first_line_cm is None and para.left_cm is None and para.right_cm is None:
         ind = pPr.find(qn("w:ind"))
         if ind is not None:
             pPr.remove(ind)
-    pf.space_before = Pt(space_before_pt)
-    pf.space_after = Pt(space_after_pt)
-    pf.line_spacing = line_spacing
-    pf.keep_with_next = keep_next
-    pf.keep_together = keep_lines
-    pf.page_break_before = page_break_before
-    pf.widow_control = widow_control
+    if para.space_before_pt is not None:
+        pf.space_before = Pt(para.space_before_pt)
+    if para.space_after_pt is not None:
+        pf.space_after = Pt(para.space_after_pt)
+    if para.line_spacing is not None:
+        rule = _LINE_RULE.get(para.line_rule or "auto")
+        if rule is None:
+            pf.line_spacing = para.line_spacing
+        else:
+            pf.line_spacing = Pt(para.line_spacing)
+            pf.line_spacing_rule = rule
+    if para.keep_next is not None:
+        pf.keep_with_next = para.keep_next
+    if para.keep_lines is not None:
+        pf.keep_together = para.keep_lines
+    if para.page_break_before is not None:
+        pf.page_break_before = para.page_break_before
+    if para.widow_control is not None:
+        pf.widow_control = para.widow_control
 
-    set_bool_xml(pPr, "w:suppressAutoHyphens", suppress_hyphens)
+    set_bool_xml(pPr, "w:suppressAutoHyphens", para.suppress_hyphens)
+    set_bool_xml(pPr, "w:contextualSpacing", para.contextual_spacing)
 
-    if outline_lvl is not None:
-        set_outline_lvl(pPr, outline_lvl)
-    if num_id == "inherit" or num_id is None:
+    if para.outline_level is not None:
+        set_outline_lvl(pPr, para.outline_level)
+    ref = sdef.numbering
+    if ref is None:
         clear_numpr(pPr)
     else:
-        set_numpr(pPr, int(num_id), ilvl)
+        set_numpr(pPr, _num_id(cfg, num_id_map, ref.numbering), ref.level)
 
-    if tabs is not None:
-        set_tabs(pPr, tabs)
+    if para.tabs is not None:
+        set_tabs(
+            pPr,
+            [
+                (tab.kind, cfg.resolve_anchor(tab.pos), None if tab.leader == "none" else tab.leader)
+                for tab in para.tabs
+            ],
+        )
     else:
         tabs_el = pPr.find(qn("w:tabs"))
         if tabs_el is not None:
             pPr.remove(tabs_el)
-    if shading_fill:
-        set_shading(pPr, shading_fill)
-    if borders:
-        set_p_borders(pPr)
+    if para.shading:
+        set_shading(pPr, para.shading)
+    if para.borders:
+        set_p_borders(pPr, para.borders)
 
     order_ppr(pPr)
     order_rpr(rPr)
+
+
+def _apply_character_def(style, cdef: CharacterStyleDef) -> None:
+    style.quick_style = cdef.gallery
+    style.priority = cdef.priority
+    rPr = _get_or_add(style._element, "w:rPr")
+    _apply_run_props(rPr, cdef.run, complex_script=False)
+    order_rpr(rPr)
+
+
+def _num_id(cfg: DocConfig, num_id_map: dict[str, int], numbering_key: str) -> int:
+    nid = num_id_map.get(numbering_key)
+    return int(nid if nid is not None else cfg.numbering[numbering_key].abstract_id)
+
+
+# --------------------------------------------------------------------------------------
+# Очистка галереи и docDefaults
+# --------------------------------------------------------------------------------------
 
 
 def _hide_builtin_quick_styles(doc) -> None:
@@ -189,7 +249,7 @@ def _clean_builtin_list_numpr(doc) -> None:
     """
     Очистить numPr у встроенных стилей Microsoft Word (List Bullet, List Number и т.п.),
     унаследованных от default-шаблона python-docx, чтобы исключить конфликт numId
-    с нашими экспресс-стилями списков (GostListDash, GostListAlpha, GostListDigit).
+    с нашими экспресс-стилями списков.
     """
     styles_el = doc.styles._element
     for st in list(styles_el):
@@ -204,7 +264,7 @@ def _clean_builtin_list_numpr(doc) -> None:
                     pPr.remove(numPr)
 
 
-def _configure_doc_defaults(doc, cfg: StyleConfig) -> None:
+def _configure_doc_defaults(doc, cfg: DocConfig) -> None:
     styles_el = doc.styles._element
     dd = styles_el.find(qn("w:docDefaults"))
     if dd is None:
@@ -217,766 +277,119 @@ def _configure_doc_defaults(doc, cfg: StyleConfig) -> None:
     if rPr is None:
         rPr = OxmlElement("w:rPr")
         rPrDef.append(rPr)
-    set_fonts(rPr, cfg.font_body)
-    set_sz(rPr, cfg.size_body_pt)
-    set_color(rPr, "000000")
-    set_lang(rPr, cfg.language)
+    _apply_run_props(rPr, cfg.styles.doc_defaults, complex_script=False)
     order_rpr(rPr)
+
+
+# --------------------------------------------------------------------------------------
+# Общий писатель
+# --------------------------------------------------------------------------------------
+
+
+def _lookup(doc, name: str):
+    try:
+        return doc.styles[name]
+    except KeyError:
+        return None
+
+
+def _set_next(style, sdef: ParagraphStyleDef, obj_of) -> None:
+    """``w:next`` на другой стиль (``"self"`` обрабатывается отдельно)."""
+    if sdef.next is None or sdef.next == "self":
+        return
+    target = obj_of(sdef.next)
+    if target is not None:
+        style.next_paragraph_style = target
 
 
 def build_all_styles(
     doc,
-    config: StyleConfig | None = None,
+    cfg: DocConfig,
     *,
-    num_id_map: dict[AbstractNumId, int] | None = None,
+    num_id_map: dict[str, int],
     only_missing_custom: bool = False,
 ) -> None:
     """
-    Настроить стили документа согласно StyleConfig.
+    Записать стили документа строго по ``cfg.styles`` (docDefaults, абзацные, затем символьные).
 
-    При only_missing_custom=True добавляет только отсутствующие пользовательские стили
-    (не трогая существующие Normal, Heading 1..9, toc и текущую галерею стилей).
+    Встроенные стили Word (``builtin=True``) ищутся в документе (при отсутствии создаются как builtin), собственные —
+    создаются с ``name`` и ``style_id``. При ``only_missing_custom=True`` создаются только отсутствующие
+    пользовательские стили (существующие Normal, Heading 1..9, toc и текущая галерея стилей не трогаются).
     """
-    cfg = config or StyleConfig()
-    nid_map = num_id_map or {k: int(k) for k in AbstractNumId}
+    sheet = cfg.styles
 
     if not only_missing_custom:
-        if cfg.clean_quick_styles:
+        if cfg.word.clean_quick_styles:
             _hide_builtin_quick_styles(doc)
         _clean_builtin_list_numpr(doc)
         _configure_doc_defaults(doc, cfg)
 
-    base_kw: dict[str, Any] = {"font_name": cfg.font_body, "lang": cfg.language}
-
-    # 1. Normal ("Обычный")
-    normal = doc.styles[ParagraphStyle.NORMAL.value]
-    if not only_missing_custom:
-        _apply_para_props(
-            normal,
-            **base_kw,
-            size_pt=cfg.size_body_pt,
-            align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-            first_line_cm=cfg.first_line_cm,
-            line_spacing=cfg.line_spacing,
-            suppress_hyphens=False,
-            quick_style=True,
-            priority=1,
-        )
-
-    # 2. Встроенные Heading 1..9 (скрыты из ленты, оставлены для внутренней совместимости)
-    h1_align = WD_ALIGN_PARAGRAPH.CENTER if cfg.h1_align_center else WD_ALIGN_PARAGRAPH.LEFT
-    if not only_missing_custom:
-        for lvl in range(1, 10):
-            h = doc.styles[f"Heading {lvl}"]
-            h.base_style = normal
-            h.next_paragraph_style = normal
-            if lvl == 1:
-                _apply_para_props(
-                    h,
-                    **base_kw,
-                    size_pt=cfg.size_body_pt,
-                    bold=True,
-                    all_caps=cfg.h1_all_caps,
-                    align=h1_align,
-                    first_line_cm=cfg.h1_first_line_cm,
-                    space_before_pt=0,
-                    space_after_pt=12,
-                    line_spacing=cfg.line_spacing,
-                    keep_next=True,
-                    keep_lines=True,
-                    page_break_before=True,
-                    suppress_hyphens=True,
-                    outline_lvl=0,
-                    num_id=nid_map[AbstractNumId.HEADINGS_BUILTIN],
-                    ilvl=0,
-                    quick_style=False,
-                    priority=60 + lvl,
-                )
+    # Проход 1: найти/создать стили (порядок словаря = порядок создания в styles.xml), чтобы base/next не зависели
+    # от порядка определений.
+    objs: dict[str, Any] = {}
+    created: set[str] = set()
+    for key, sdef in sheet.paragraph.items():
+        style = _lookup(doc, sdef.name)
+        if style is None:
+            if sdef.builtin:
+                if only_missing_custom:
+                    continue
+                style = doc.styles.add_style(sdef.name, WD_STYLE_TYPE.PARAGRAPH, builtin=True)
             else:
-                _apply_para_props(
-                    h,
-                    **base_kw,
-                    size_pt=cfg.size_body_pt,
-                    bold=True,
-                    all_caps=False,
-                    align=WD_ALIGN_PARAGRAPH.LEFT,
-                    first_line_cm=cfg.first_line_cm,
-                    space_before_pt=12,
-                    space_after_pt=12,
-                    line_spacing=cfg.line_spacing,
-                    keep_next=True,
-                    keep_lines=True,
-                    page_break_before=False,
-                    suppress_hyphens=True,
-                    outline_lvl=lvl - 1,
-                    num_id=nid_map[AbstractNumId.HEADINGS_BUILTIN],
-                    ilvl=lvl - 1,
-                    quick_style=False,
-                    priority=60 + lvl,
-                )
+                style = doc.styles.add_style(sdef.name, WD_STYLE_TYPE.PARAGRAPH)
+                style.style_id = sdef.style_id
+            created.add(key)
+        objs[key] = style
 
-        # 3. Системные toc 1..4 (скрыты из ленты)
-        toc_specs = (
-            [(0.0, 0.0), (1.25, -0.75), (2.05, -1.05), (2.85, -1.35)]
-            if cfg.toc_hanging_indent
-            else [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (1.5, 0.0)]
-        )
-        for idx, (left_cm, first_cm) in enumerate(toc_specs, start=1):
-            sname = f"toc {idx}"
-            try:
-                toc_s = doc.styles[sname]
-            except KeyError:
-                toc_s = doc.styles.add_style(sname, WD_STYLE_TYPE.PARAGRAPH, builtin=True)
-            toc_s.base_style = normal
-            _apply_para_props(
-                toc_s,
-                **base_kw,
-                size_pt=cfg.size_body_pt,
-                bold=False,
-                align=WD_ALIGN_PARAGRAPH.LEFT,
-                first_line_cm=first_cm,
-                left_cm=left_cm,
-                space_before_pt=0,
-                space_after_pt=2,
-                line_spacing=1.15,
-                keep_lines=True,
-                suppress_hyphens=True,
-                tabs=[("right", cfg.body_width_dxa, "dot")],
-                quick_style=False,
-                priority=70 + idx,
-            )
+    def _base_obj(base_key: str | None):
+        if base_key is None:
+            return None
+        return objs.get(base_key)
 
-        # 4. Footnote Text (скрыт из ленты)
-        try:
-            fn_s = doc.styles[BuiltinParagraphStyle.FOOTNOTE_TEXT.value]
-        except KeyError:
-            fn_s = doc.styles.add_style(BuiltinParagraphStyle.FOOTNOTE_TEXT.value, WD_STYLE_TYPE.PARAGRAPH, builtin=True)
-        fn_s.base_style = normal
-        _apply_para_props(
-            fn_s,
-            **base_kw,
-            size_pt=cfg.size_footnote_pt,
-            bold=False,
-            align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-            first_line_cm=cfg.first_line_cm,
-            line_spacing=1.0,
-            space_before_pt=0,
-            space_after_pt=0,
-            quick_style=False,
-            priority=80,
-        )
-
-    # ==========================================================
-    # ПОЛЬЗОВАТЕЛЬСКИЕ СТИЛИ АБЗАЦЕВ (по ParagraphStyle Enum)
-    # ==========================================================
-    def add_pstyle(pstyle: ParagraphStyle, *, base=normal, next_style=None, **kwargs):
-        try:
-            s = doc.styles[pstyle.value]
+    # Проход 2: свойства абзацных стилей
+    for key, sdef in sheet.paragraph.items():
+        style = objs.get(key)
+        if style is None:
+            continue
+        if sdef.builtin:
             if only_missing_custom:
-                if pstyle in (ParagraphStyle.LIST_DASH, ParagraphStyle.LIST_ALPHA, ParagraphStyle.LIST_DIGIT):
-                    st_el = s._element
-                    pPr = st_el.find(qn("w:pPr"))
-                    if pPr is not None and pPr.find(qn("w:numPr")) is None and "num_id" in kwargs:
-                        nid = kwargs["num_id"]
-                        if nid not in ("inherit", None):
-                            set_numpr(pPr, int(nid), kwargs.get("ilvl", 0))
-                return s
-        except KeyError:
-            s = doc.styles.add_style(pstyle.value, WD_STYLE_TYPE.PARAGRAPH)
-            s.style_id = pstyle.style_id
-        if base is not None:
-            s.base_style = base
-        _apply_para_props(s, lang=cfg.language, **kwargs)
-        if next_style is not None:
-            s.next_paragraph_style = next_style
-        return s
+                continue
+            base = _base_obj(sdef.base)
+            if base is not None:
+                style.base_style = base
+            _set_next(style, sdef, _base_obj)
+            _apply_paragraph_def(style, sdef, cfg, num_id_map)
+            continue
 
-    add_pstyle(
-        ParagraphStyle.NO_INDENT,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=0.0,
-        line_spacing=cfg.line_spacing,
-        suppress_hyphens=False,
-        quick_style=True,
-        priority=2,
-    )
+        if only_missing_custom and key not in created:
+            # Существующий стиль: не трогаем, лишь возвращаем numPr спискам, у которых схема не привязана к pStyle
+            ref = sdef.numbering
+            ndef = cfg.numbering.get(ref.numbering) if ref is not None else None
+            if ndef is not None and ndef.levels and ndef.levels[0].style is None:
+                pPr = style._element.find(qn("w:pPr"))
+                if pPr is not None and pPr.find(qn("w:numPr")) is None:
+                    set_numpr(pPr, _num_id(cfg, num_id_map, ref.numbering), ref.level)
+        else:
+            base = _base_obj(sdef.base)
+            if base is not None:
+                style.base_style = base
+            _apply_paragraph_def(style, sdef, cfg, num_id_map)
+            _set_next(style, sdef, _base_obj)
 
-    add_pstyle(
-        ParagraphStyle.HEADING_1,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=cfg.h1_all_caps,
-        align=h1_align,
-        first_line_cm=cfg.h1_first_line_cm,
-        space_before_pt=0,
-        space_after_pt=12,
-        line_spacing=cfg.line_spacing,
-        keep_next=True,
-        keep_lines=True,
-        page_break_before=True,
-        suppress_hyphens=True,
-        outline_lvl=0,
-        num_id=nid_map[AbstractNumId.HEADINGS_CUSTOM],
-        ilvl=0,
-        quick_style=True,
-        priority=3,
-    )
+        if sdef.next == "self":
+            if not (only_missing_custom and style.next_paragraph_style == style):
+                style.next_paragraph_style = style
 
-    add_pstyle(
-        ParagraphStyle.HEADING_2,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=False,
-        align=WD_ALIGN_PARAGRAPH.LEFT,
-        first_line_cm=cfg.first_line_cm,
-        space_before_pt=12,
-        space_after_pt=12,
-        line_spacing=cfg.line_spacing,
-        keep_next=True,
-        keep_lines=True,
-        page_break_before=False,
-        suppress_hyphens=True,
-        outline_lvl=1,
-        num_id=nid_map[AbstractNumId.HEADINGS_CUSTOM],
-        ilvl=1,
-        quick_style=True,
-        priority=4,
-    )
-
-    s_h3 = add_pstyle(
-        ParagraphStyle.HEADING_3,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=False,
-        align=WD_ALIGN_PARAGRAPH.LEFT,
-        first_line_cm=cfg.first_line_cm,
-        space_before_pt=12,
-        space_after_pt=12,
-        line_spacing=cfg.line_spacing,
-        keep_next=True,
-        keep_lines=True,
-        page_break_before=False,
-        suppress_hyphens=True,
-        outline_lvl=2,
-        num_id=nid_map[AbstractNumId.HEADINGS_CUSTOM],
-        ilvl=2,
-        quick_style=True,
-        priority=5,
-    )
-
-    add_pstyle(
-        ParagraphStyle.HEADING_4,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=False,
-        align=WD_ALIGN_PARAGRAPH.LEFT,
-        first_line_cm=cfg.first_line_cm,
-        space_before_pt=12,
-        space_after_pt=12,
-        line_spacing=cfg.line_spacing,
-        keep_next=True,
-        keep_lines=True,
-        page_break_before=False,
-        suppress_hyphens=True,
-        outline_lvl=3,
-        num_id=nid_map[AbstractNumId.HEADINGS_CUSTOM],
-        ilvl=3,
-        quick_style=True,
-        priority=6,
-    )
-
-    add_pstyle(
-        ParagraphStyle.POINT,
-        base=s_h3,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=False,
-        all_caps=False,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=cfg.first_line_cm,
-        space_before_pt=0,
-        space_after_pt=0,
-        line_spacing=cfg.line_spacing,
-        keep_next=False,
-        keep_lines=False,
-        suppress_hyphens=False,
-        outline_lvl=9,
-        num_id="inherit",
-        quick_style=True,
-        priority=7,
-    )
-
-    add_pstyle(
-        ParagraphStyle.HEADING_UNNUMBERED,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=True,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=12,
-        line_spacing=cfg.line_spacing,
-        keep_next=True,
-        keep_lines=True,
-        page_break_before=True,
-        suppress_hyphens=True,
-        outline_lvl=0,
-        num_id=None,
-        quick_style=True,
-        priority=8,
-    )
-
-    add_pstyle(
-        ParagraphStyle.HEADING_NO_TOC,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=True,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=12,
-        line_spacing=cfg.line_spacing,
-        keep_next=True,
-        keep_lines=True,
-        page_break_before=True,
-        suppress_hyphens=True,
-        outline_lvl=9,
-        num_id=None,
-        quick_style=True,
-        priority=9,
-    )
-
-    # Таблицы
-    s_tbl = add_pstyle(
-        ParagraphStyle.TABLE_BODY,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_table_pt,
-        bold=False,
-        align=WD_ALIGN_PARAGRAPH.LEFT,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=0,
-        line_spacing=1.0,
-        suppress_hyphens=False,
-        quick_style=True,
-        priority=10,
-    )
-    if not (only_missing_custom and s_tbl.next_paragraph_style == s_tbl):
-        s_tbl.next_paragraph_style = s_tbl
-
-    add_pstyle(
-        ParagraphStyle.TABLE_HEADER,
-        base=s_tbl,
-        next_style=s_tbl,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_table_pt,
-        bold=cfg.table_header_bold,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=0,
-        line_spacing=1.0,
-        keep_next=True,
-        suppress_hyphens=True,
-        quick_style=True,
-        priority=11,
-    )
-
-    add_pstyle(
-        ParagraphStyle.TABLE_CAPTION,
-        next_style=s_tbl,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=False,
-        align=WD_ALIGN_PARAGRAPH.LEFT,
-        first_line_cm=0.0,
-        space_before_pt=12,
-        space_after_pt=6,
-        line_spacing=cfg.caption_line_spacing,
-        keep_next=True,
-        keep_lines=True,
-        suppress_hyphens=True,
-        quick_style=True,
-        priority=12,
-    )
-
-    # Код (Листинг)
-    s_code = add_pstyle(
-        ParagraphStyle.CODE_BLOCK,
-        font_name=cfg.font_code,
-        size_pt=cfg.size_code_pt,
-        bold=False,
-        align=WD_ALIGN_PARAGRAPH.LEFT,
-        first_line_cm=0.0,
-        left_cm=0.35 if cfg.code_borders or cfg.code_shading_hex else 0.0,
-        right_cm=0.35 if cfg.code_borders or cfg.code_shading_hex else 0.0,
-        space_before_pt=0,
-        space_after_pt=0,
-        line_spacing=1.0,
-        keep_lines=True,
-        suppress_hyphens=True,
-        shading_fill=cfg.code_shading_hex,
-        borders=cfg.code_borders,
-        quick_style=True,
-        priority=13,
-    )
-    if not (only_missing_custom and s_code.next_paragraph_style == s_code):
-        s_code.next_paragraph_style = s_code
-
-    # Перечисления
-    s_dash = add_pstyle(
-        ParagraphStyle.LIST_DASH,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=None,
-        left_cm=None,
-        right_cm=None,
-        line_spacing=cfg.line_spacing,
-        num_id=nid_map[AbstractNumId.LIST_DASH],
-        ilvl=0,
-        quick_style=True,
-        priority=15,
-    )
-    if not (only_missing_custom and s_dash.next_paragraph_style == s_dash):
-        s_dash.next_paragraph_style = s_dash
-
-    s_let = add_pstyle(
-        ParagraphStyle.LIST_ALPHA,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=None,
-        left_cm=None,
-        right_cm=None,
-        line_spacing=cfg.line_spacing,
-        num_id=nid_map[AbstractNumId.LIST_ALPHA],
-        ilvl=0,
-        quick_style=True,
-        priority=16,
-    )
-    if not (only_missing_custom and s_let.next_paragraph_style == s_let):
-        s_let.next_paragraph_style = s_let
-
-    s_dig = add_pstyle(
-        ParagraphStyle.LIST_DIGIT,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=None,
-        left_cm=None,
-        right_cm=None,
-        line_spacing=cfg.line_spacing,
-        num_id=nid_map[AbstractNumId.LIST_DIGIT],
-        ilvl=0,
-        quick_style=True,
-        priority=17,
-    )
-    if not (only_missing_custom and s_dig.next_paragraph_style == s_dig):
-        s_dig.next_paragraph_style = s_dig
-
-    # Рисунки
-    s_fig_cap = add_pstyle(
-        ParagraphStyle.FIGURE_CAPTION,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=12,
-        line_spacing=cfg.caption_line_spacing,
-        keep_lines=True,
-        suppress_hyphens=True,
-        quick_style=True,
-        priority=20,
-    )
-    add_pstyle(
-        ParagraphStyle.FIGURE,
-        next_style=s_fig_cap,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=12,
-        space_after_pt=6,
-        line_spacing=1.0,
-        keep_next=True,
-        quick_style=True,
-        priority=19,
-    )
-
-    # Формулы и экспликация
-    add_pstyle(
-        ParagraphStyle.FORMULA,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.LEFT,
-        first_line_cm=0.0,
-        space_before_pt=cfg.formula_space_before_pt,
-        space_after_pt=cfg.formula_space_after_pt,
-        line_spacing=cfg.line_spacing,
-        suppress_hyphens=True,
-        tabs=[("center", cfg.center_tab_dxa), ("right", cfg.body_width_dxa)],
-        quick_style=True,
-        priority=21,
-    )
-
-    is_vkr = cfg.preset is StandardPreset.VKR_DIK_2018
-    add_pstyle(
-        ParagraphStyle.EXPLICATION,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        left_cm=None if is_vkr else cfg.explication_left_cm,
-        right_cm=None if is_vkr else 0.0,
-        first_line_cm=None if is_vkr else cfg.explication_first_line_cm,
-        space_before_pt=0,
-        space_after_pt=0,
-        line_spacing=cfg.line_spacing,
-        tabs=None if is_vkr else cfg.explication_tabs_dxa,
-        quick_style=True,
-        priority=22,
-    )
-
-    # Примечание и Пример
-    add_pstyle(
-        ParagraphStyle.NOTE,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_note_pt,
-        bold=False,
-        italic=False,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=cfg.first_line_cm,
-        space_before_pt=6,
-        space_after_pt=6,
-        line_spacing=cfg.line_spacing,
-        quick_style=True,
-        priority=23,
-    )
-
-    add_pstyle(
-        ParagraphStyle.EXAMPLE,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_example_pt,
-        bold=cfg.example_bold,
-        italic=cfg.example_italic,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=cfg.first_line_cm,
-        space_before_pt=3,
-        space_after_pt=3,
-        line_spacing=cfg.line_spacing,
-        quick_style=True,
-        priority=24,
-    )
-
-    # Список источников
-    s_bib = add_pstyle(
-        ParagraphStyle.BIBLIOGRAPHY,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        align=WD_ALIGN_PARAGRAPH.JUSTIFY,
-        first_line_cm=cfg.first_line_cm,
-        left_cm=0.0,
-        line_spacing=cfg.line_spacing,
-        num_id=nid_map[AbstractNumId.BIBLIOGRAPHY],
-        ilvl=0,
-        quick_style=True,
-        priority=25,
-    )
-    if not (only_missing_custom and s_bib.next_paragraph_style == s_bib):
-        s_bib.next_paragraph_style = s_bib
-
-    # Приложения
-    add_pstyle(
-        ParagraphStyle.APPENDIX,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=cfg.appendix_title_all_caps,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=12,
-        line_spacing=1.2,
-        keep_next=True,
-        keep_lines=True,
-        page_break_before=True,
-        suppress_hyphens=True,
-        outline_lvl=0,
-        quick_style=True,
-        priority=26,
-    )
-
-    add_pstyle(
-        ParagraphStyle.APPENDIX_NUM,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=True,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=0,
-        line_spacing=1.2,
-        keep_next=True,
-        page_break_before=True,
-        suppress_hyphens=True,
-        quick_style=True,
-        priority=27,
-    )
-    add_pstyle(
-        ParagraphStyle.APPENDIX_STATUS,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=False,
-        italic=True,
-        all_caps=False,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=6,
-        line_spacing=1.2,
-        keep_next=True,
-        suppress_hyphens=True,
-        quick_style=True,
-        priority=28,
-    )
-    add_pstyle(
-        ParagraphStyle.APPENDIX_TITLE,
-        next_style=normal,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_body_pt,
-        bold=True,
-        all_caps=cfg.appendix_title_all_caps,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=12,
-        line_spacing=1.2,
-        keep_next=True,
-        suppress_hyphens=True,
-        quick_style=True,
-        priority=29,
-    )
-
-    # Колонтитул
-    add_pstyle(
-        ParagraphStyle.HEADER,
-        font_name=cfg.font_body,
-        size_pt=cfg.size_header_pt,
-        bold=False,
-        align=WD_ALIGN_PARAGRAPH.CENTER,
-        first_line_cm=0.0,
-        space_before_pt=0,
-        space_after_pt=0,
-        line_spacing=1.0,
-        suppress_hyphens=True,
-        quick_style=True,
-        priority=30,
-    )
-
-    # Заголовки уровней 5–9
-    extra_headings = [
-        ParagraphStyle.HEADING_5,
-        ParagraphStyle.HEADING_6,
-        ParagraphStyle.HEADING_7,
-        ParagraphStyle.HEADING_8,
-        ParagraphStyle.HEADING_9,
-    ]
-    for offset, pstyle in enumerate(extra_headings):
-        lvl = 5 + offset
-        add_pstyle(
-            pstyle,
-            next_style=normal,
-            font_name=cfg.font_body,
-            size_pt=cfg.size_body_pt,
-            bold=True,
-            all_caps=False,
-            align=WD_ALIGN_PARAGRAPH.LEFT,
-            first_line_cm=cfg.first_line_cm,
-            space_before_pt=12,
-            space_after_pt=12,
-            line_spacing=cfg.line_spacing,
-            keep_next=True,
-            keep_lines=True,
-            page_break_before=False,
-            suppress_hyphens=True,
-            outline_lvl=lvl - 1,
-            num_id=nid_map[AbstractNumId.HEADINGS_CUSTOM],
-            ilvl=lvl - 1,
-            quick_style=True,
-            priority=33 + offset,
-        )
-
-    # ==========================================================
-    # СИМВОЛЬНЫЕ СТИЛИ (CharacterStyle Enum)
-    # ==========================================================
-    def add_cstyle(
-        cstyle: CharacterStyle,
-        *,
-        font_name: str | None = None,
-        size_pt: float | None = None,
-        bold: bool | None = None,
-        italic: bool | None = None,
-        spacing_twips: int | None = None,
-        priority: int = 14,
-    ):
-        try:
-            cs = doc.styles[cstyle.value]
-            if only_missing_custom:
-                return cs
-        except KeyError:
-            cs = doc.styles.add_style(cstyle.value, WD_STYLE_TYPE.CHARACTER)
-            cs.style_id = cstyle.style_id
-        cs.quick_style = True
-        cs.priority = priority
-        rPr = cs._element.find(qn("w:rPr"))
-        if rPr is None:
-            rPr = OxmlElement("w:rPr")
-            cs._element.append(rPr)
-        if font_name:
-            set_fonts(rPr, font_name)
-        if size_pt:
-            set_sz(rPr, size_pt)
-        set_color(rPr, "000000")
-        set_bool_xml(rPr, "w:b", bold)
-        set_bool_xml(rPr, "w:i", italic)
-        if spacing_twips is not None:
-            sp = rPr.find(qn("w:spacing"))
-            if sp is None:
-                sp = OxmlElement("w:spacing")
-                rPr.append(sp)
-            sp.set(qn("w:val"), str(spacing_twips))
-        order_rpr(rPr)
-        return cs
-
-    add_cstyle(
-        CharacterStyle.INLINE_CODE,
-        font_name=cfg.font_code,
-        size_pt=cfg.size_inline_code_pt,
-        priority=14,
-    )
-    add_cstyle(CharacterStyle.LETTER_SPACED, spacing_twips=30, priority=31)
-    add_cstyle(CharacterStyle.TERM_BOLD, bold=True, priority=32)
+    # Символьные стили
+    for key, cdef in sheet.character.items():
+        style = _lookup(doc, cdef.name)
+        if style is None:
+            style = doc.styles.add_style(cdef.name, WD_STYLE_TYPE.CHARACTER)
+            style.style_id = cdef.style_id
+        elif only_missing_custom:
+            continue
+        if cdef.base is not None and cdef.base in sheet.character:
+            base_style = _lookup(doc, sheet.character[cdef.base].name)
+            if base_style is not None:
+                style.base_style = base_style
+        _apply_character_def(style, cdef)

@@ -6,10 +6,11 @@ import argparse
 import sys
 from pathlib import Path
 
-from gostwriter import DashStyle, GostDocument, StandardPreset, create_document, update_and_export_pdf
+from gostwriter import DashStyle, GostDocument, create_document, update_and_export_pdf
+from gostwriter.config import Basics, presets
 
+from .._config import CONFIG_HELP, apply_overrides, config_from_file
 from ..paths import (
-    DEFAULT_TOML_CONFIG,
     DEFAULT_VKR_DOCX,
     DEFAULT_VKR_PDF,
     ensure_generated_charts,
@@ -25,23 +26,22 @@ def build_vkr_document(
     *,
     doc_code: str | None = None,
     dash: DashStyle | str | None = None,
-    toml_path: str | Path | None = DEFAULT_TOML_CONFIG,
+    config: str | Path | None = None,
 ) -> GostDocument:
-    """Собрать и сохранить полный .docx документ руководства и шаблона ВКР."""
+    """Собрать и сохранить полный .docx документ руководства и шаблона ВКР.
+
+    ``config`` — путь к TOML v2: используется вместо встроенного пресета, ``dash`` / ``doc_code`` накладываются
+    поверх него.
+    """
     ensure_generated_charts()
 
-    overrides = {}
-    if doc_code is not None:
-        overrides["doc_code"] = doc_code
-    if dash is not None:
-        overrides["dash"] = dash
-
-    cfg_file = Path(toml_path) if toml_path and Path(toml_path).is_file() else None
-    doc = create_document(
-        preset=StandardPreset.VKR_DIK_2018,
-        toml_path=cfg_file,
-        **overrides,
-    )
+    if config is not None:
+        cfg = apply_overrides(config_from_file(config), dash=dash, doc_code=doc_code)
+    else:
+        cfg = presets.vkr_dik_2018(Basics() if dash is None else Basics(dash=dash))
+        if doc_code is not None and cfg.header_footer.doc_code is not None:
+            cfg.header_footer.doc_code.text = doc_code
+    doc = create_document(cfg)
 
     build_front_matter(doc)
     build_sections_1_to_4(doc)
@@ -64,6 +64,7 @@ def parse_args(argv: list[str] | None = None):
         help="Путь к итоговому .docx файлу (по умолчанию docs/output/Руководство_и_шаблон_ВКР.docx).",
     )
     parser.add_argument("-o", "--out", dest="output_opt", default=None, help="Путь к выходному .docx файлу.")
+    parser.add_argument("--config", default=None, metavar="PATH", help=CONFIG_HELP)
     parser.add_argument("--doc-code", default=None, help="Обозначение документа для верхнего колонтитула.")
     parser.add_argument("--dash", choices=["em", "en"], default=None, help="Вариант тире (em или en).")
     parser.add_argument("--regen-charts", action="store_true", help="Перегенерировать диаграммы ГОСТ перед сборкой.")
@@ -87,7 +88,7 @@ def main(argv: list[str] | None = None) -> None:
         ensure_generated_charts(force=True)
 
     try:
-        gdoc = build_vkr_document(out_path, doc_code=args.doc_code, dash=args.dash)
+        gdoc = build_vkr_document(out_path, doc_code=args.doc_code, dash=args.dash, config=args.config)
     except PermissionError:
         print(
             f"Ошибка доступа: файл '{out_path}' сейчас открыт в Microsoft Word.\n"

@@ -13,7 +13,6 @@ ASSETS_DIR = REPO_ROOT / "assets"
 DIAGRAMS_DIR = ASSETS_DIR / "diagrams"
 GENERATED_FIGS_DIR = ASSETS_DIR / "generated"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
-DEFAULT_TOML_CONFIG = REPO_ROOT / "config.toml"
 
 DEFAULT_VKR_DOCX = DOCS_OUTPUT_DIR / "Руководство_и_шаблон_ВКР.docx"
 DEFAULT_VKR_PDF = DOCS_OUTPUT_DIR / "Руководство_и_шаблон_ВКР.pdf"

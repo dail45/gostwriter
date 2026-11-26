@@ -9,13 +9,40 @@ Write clean Python scripts using GostWriter (`gostwriter`) to build structured `
 
 ## Default Standard Selection (CRITICAL)
 
-- **Always default to `StandardPreset.GOST_732_2017`** unless the user explicitly mentions **ВКР**, **диплом**, **методика Дика / Д.И. Дик**, or **VKR**.
-- Always pass the preset explicitly: `create_document(StandardPreset.GOST_732_2017)`. Do **not** call `create_document()` with `preset=None` when a `config.toml` with `default_preset = "vkr"` is in the working directory.
-- Load `config.toml` overrides (such as `dash = "em"` vs `"en"`) while locking the preset:
+- **Always default to GOST 7.32-2017** (`StandardPreset.GOST_732_2017`) unless the user explicitly mentions **ВКР**, **диплом**, **методика Дика / Д.И. Дик**, or **VKR**.
+- `create_document()` / `open_document(path)` / `build_dotx_template(out)` with no config already mean GOST 7.32-2017, but pass the preset explicitly in scripts: `create_document(StandardPreset.GOST_732_2017)`. A `config.toml` in the working directory is **never** picked up implicitly.
+- Anything about the look of the document (margins, dash, fonts, a style, a label text, list punctuation) is **configuration**, not code: build a `DocConfig` and pass it to `create_document(cfg)`:
   ```python
-  doc = create_document(StandardPreset.GOST_732_2017, toml_path="config.toml")
+  from gostwriter import Basics, create_document, presets
+
+  # GOST Amendment (right margin 10 mm instead of 15 mm) and en-dash
+  cfg = presets.gost_732_2017(Basics(dash="en"), amendment_right_10mm=True)
+  doc = create_document(cfg)
   ```
-- If GOST Amendment 1 right margin (10 mm instead of 15 mm) is requested, pass `amendment_right_10mm=True` to `create_document(StandardPreset.GOST_732_2017, amendment_right_10mm=True)`.
+- A TOML v2 file (`extends = "gost_732_2017"` + only your differences) is accepted wherever a config is: `create_document("config.toml")` or `cfg = load_config("config.toml")`. Details: [references/api_reference.md](references/api_reference.md) (section *Config API*).
+- The removed pre-v2 API (`create_document(preset, toml_path=..., dash=..., amendment_right_10mm=...)`, `doc_code=` kwargs, `StyleConfig.gost_732_2017()`, flat fields like `cfg.font_body`, old `[typography]`/`[presets.*]` TOML) does not exist any more; never generate it.
+
+## Tuning the Configuration (instead of hand-formatting)
+
+```python
+from gostwriter import ParaProps, ParagraphStyleDef, RunProps, create_document, presets
+
+cfg = presets.gost_732_2017()
+cfg.styles.update("heading_1", run={"size_pt": 16}, para={"page_break_before": False})   # any style by key or enum
+cfg.styles.add("quote", ParagraphStyleDef(name="Цитата", style_id="GostQuote", base="normal",
+               run=RunProps(italic=True), para=ParaProps(left_cm=2.0, first_line_cm=0.0)))
+cfg.elements.note.style = "quote"                      # add_note() now uses the new style
+cfg.elements.toc.heading = "ОГЛАВЛЕНИЕ"                # label texts live in cfg.elements.*
+cfg.elements.lists.punctuation.auto = False            # no automatic list punctuation
+cfg.page.margins.left_mm = 25.0
+cfg.validate()                                         # dangling style keys / base cycles -> ConfigError
+doc = create_document(cfg)
+doc.add_text("Абзац в своём стиле.", style="quote")    # custom styles are used by key
+```
+
+- `ParagraphStyleDef`, `RunProps`, `ParaProps` are importable from `gostwriter`. `cfg.with_basics(size_body_pt=12)` rebuilds the preset with new base values and keeps all your edits.
+- VKR document code: `cfg = presets.vkr_dik_2018(); cfg.header_footer.doc_code.text = "12345.ДП26"`.
+- Validate / dump files from the shell: `python -m gostwriter.config validate my.toml`, `python -m gostwriter.config dump gost_732_2017 -o resolved.toml` (full list of keys and values).
 
 ## Quick Start Skeleton (GOST 7.32-2017)
 
@@ -24,6 +51,7 @@ from pathlib import Path
 from gostwriter import (
     AppendixStatus,
     ParagraphStyle,
+    ListItem,
     Span,
     CharacterStyle,
     StandardPreset,
@@ -46,10 +74,12 @@ doc.add_heading("1.1 Постановка задачи", level=2)
 doc.add_text(["Модуль ", Span("core.py", style=CharacterStyle.INLINE_CODE), " реализует расчёт."])
 
 # Lists (use dedicated semantic helpers; numbering resets automatically)
-doc.add_dash_list(["первый элемент", "второй элемент"], auto_punctuate=True)
-doc.add_letter_list(["вариант а", "вариант б"], auto_punctuate=True)
-doc.add_digit_list(["пункт 1", "пункт 2"], auto_punctuate=True)
-doc.add_digit_list(["подпункт 1", "подпункт 2"], level=1)  # extra 1.75 cm indent inside letter/digit items
+# auto_punctuate=True by default: "," for simple items, ";" if multilevel or any item has punctuation, "." at the end.
+# Pass auto_punctuate=False for hand-punctuated text.
+doc.add_dash_list(["первый элемент", "второй элемент"])
+doc.add_letter_list(["вариант а", "вариант б"])
+# Multilevel list in ONE call via ListItem (children: extra 1.75 cm indent, "1)" by default)
+doc.add_digit_list(["пункт 1", ListItem("пункт 2", ["подпункт 1", "подпункт 2"])])
 
 # Save (calls footnotes finalize_blob automatically)
 out = doc.save(Path("report_gost.docx"))
@@ -73,6 +103,7 @@ out = doc.save(Path("report_gost.docx"))
    ```
    - `sum(col_widths_mm)` MUST NOT exceed `doc.config.body_width_mm` (`165.0` mm for GOST 7.32-2017; `175.0` mm for VKR; `170.0` mm if `amendment_right_10mm=True`).
    - Do **not** use a nonexistent `caption=` kwarg; use `caption_num="1"` and `caption_title="..."`.
+   - `header_rows_count=None` (default) repeats **all** header rows on every page; pass an int `N` to repeat only the first `N`.
 
 2. **Paragraph & Heading Discipline**:
    - **Never** add empty `doc.add_text("")` paragraphs to insert blank vertical lines before headings, lists, or tables (forbidden by GOST). Vertical spacing lives in style definitions.
@@ -87,13 +118,14 @@ out = doc.save(Path("report_gost.docx"))
 
 4. **Formulas, Figures, Notes, Footnotes, Appendices**:
    - `add_formula(omml_inner_xml, number_str="1", explication=[("x", "входной сигнал")])` automatically wraps `<m:oMath>`, adds trailing comma before `где ...`, and tab-aligns `where — meaning`.
-   - `add_figure(img_path, "Схема алгоритма", number="1", width_mm=140.0)` inserts `Рисунок 1 — Схема алгоритма` using `cfg.dash_char`.
-   - `doc.add_footnote(p, "Пояснение сноски")` attaches a bottom-of-page footnote (`id` auto-incremented; parenthesis `)` omitted in GOST, present in VKR).
+   - `add_figure(img_path, "Схема алгоритма", number="1", width_mm=140.0)` inserts `Рисунок 1 — Схема алгоритма` using `doc.config.dash_char`.
+   - `doc.add_footnote(p, "Пояснение сноски")` attaches a bottom-of-page footnote (`id` auto-incremented; parenthesis `)` is `cfg.elements.footnote.closing_paren`: omitted in GOST, present in VKR).
    - `doc.add_appendix_heading("А", AppendixStatus.MANDATORY, "Листинг программы")` formats a single Word-TOC-friendly paragraph with soft line breaks. Use `validate_appendix_code` / `gost_appendix_code` when generating letter codes dynamically (excludes `Ё, З, Й, О, Ч, Ъ, Ы, Ь` and Latin `I, O`).
 
 5. **Dash Rules**:
    - Never hardcode `--` or `-` as a sentence/caption separator. Interpolate `doc.config.dash_char` (em-dash `—` by default) or let `add_table`, `add_figure`, `add_note`, `add_example`, `add_explication`, `add_nir_terms`, `add_nir_abbreviations` insert it automatically.
-   - Numeric ranges without units (`1–14`, `[1]–[4]`) use `doc.config.range_dash.value` (en-dash `–`).
+   - Numeric ranges without units (`1–14`, `[1]–[4]`) use `doc.config.range_dash_char` (en-dash `–`, `Basics.range_dash`).
+   - The em/en choice is `Basics(dash="em" | "en")` (or `[basics] dash = "–"` in TOML); do not patch the dash after the fact.
 
 ## References & Runnable Example
 

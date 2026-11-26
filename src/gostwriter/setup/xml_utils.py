@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import RGBColor
 from lxml import etree
+
+if TYPE_CHECKING:
+    from ..config.primitives import BorderLine
 
 BLACK = RGBColor(0, 0, 0)
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -45,7 +50,7 @@ def make_el(tag: str, attrs: dict[str, object] | None = None) -> OxmlElement:
     return el
 
 
-def set_fonts(rPr, font_name: str = "Times New Roman") -> None:
+def set_fonts(rPr, font_name: str) -> None:
     """Задать единую гарнитуру для всех диапазонов символов (ascii, hAnsi, eastAsia, cs)."""
     rFonts = rPr.find(qn("w:rFonts"))
     if rFonts is None:
@@ -55,7 +60,7 @@ def set_fonts(rPr, font_name: str = "Times New Roman") -> None:
         rFonts.set(qn(attr), font_name)
 
 
-def set_lang(rPr, val: str = "ru-RU") -> None:
+def set_lang(rPr, val: str) -> None:
     """Задать язык проверки орфографии и переносов в rPr."""
     lang = rPr.find(qn("w:lang"))
     if lang is None:
@@ -77,13 +82,31 @@ def set_sz(rPr, pt: float) -> None:
         el.set(qn("w:val"), val)
 
 
-def set_color(rPr, hex_color: str = "000000") -> None:
+def set_color(rPr, hex_color: str) -> None:
     """Задать цвет текста в формате RRGGBB."""
     c = rPr.find(qn("w:color"))
     if c is None:
         c = OxmlElement("w:color")
         rPr.append(c)
     c.set(qn("w:val"), hex_color)
+
+
+def set_char_spacing(rPr, twips: int) -> None:
+    """Задать разрядку символов (w:spacing, в двадцатых долях пункта)."""
+    sp = rPr.find(qn("w:spacing"))
+    if sp is None:
+        sp = OxmlElement("w:spacing")
+        rPr.append(sp)
+    sp.set(qn("w:val"), str(twips))
+
+
+def set_val_xml(parent, tag: str, val: str) -> None:
+    """Задать дочерний тег с единственным атрибутом w:val (u, vertAlign и т. п.)."""
+    el = parent.find(qn(tag))
+    if el is None:
+        el = OxmlElement(tag)
+        parent.append(el)
+    el.set(qn("w:val"), val)
 
 
 def set_bool_xml(parent, tag: str, val: bool | None) -> None:
@@ -163,18 +186,21 @@ def set_shading(el_pr, fill_hex: str) -> None:
     shd.set(qn("w:fill"), fill_hex)
 
 
-def set_p_borders(pPr, color: str = "B0B0B0", sz: str = "4", space: str = "4") -> None:
-    """Нарисовать тонкую рамку вокруг абзаца (например, для листингов кода)."""
+def set_p_borders(pPr, borders: dict[str, "BorderLine"]) -> None:
+    """Нарисовать рамку абзаца по данным ``ParaProps.borders`` (порядок сторон в XML: top, left, bottom, right)."""
     pbdr = pPr.find(qn("w:pBdr"))
     if pbdr is not None:
         pPr.remove(pbdr)
     pbdr = OxmlElement("w:pBdr")
     for side in ("top", "left", "bottom", "right"):
+        line = borders.get(side)
+        if line is None:
+            continue
         b = OxmlElement(f"w:{side}")
-        b.set(qn("w:val"), "single")
-        b.set(qn("w:sz"), str(sz))
-        b.set(qn("w:space"), str(space))
-        b.set(qn("w:color"), color)
+        b.set(qn("w:val"), line.style)
+        b.set(qn("w:sz"), str(line.size_eighths))
+        b.set(qn("w:space"), str(line.space_pt))
+        b.set(qn("w:color"), line.color)
         pbdr.append(b)
     pPr.append(pbdr)
 

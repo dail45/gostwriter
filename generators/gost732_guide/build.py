@@ -6,12 +6,13 @@ import argparse
 import sys
 from pathlib import Path
 
-from gostwriter import DashStyle, GostDocument, StandardPreset, create_document, update_and_export_pdf
+from gostwriter import DashStyle, GostDocument, create_document, update_and_export_pdf
+from gostwriter.config import Basics, presets
 
+from .._config import CONFIG_HELP, apply_overrides, config_from_file
 from ..paths import (
     DEFAULT_GOST732_DOCX,
     DEFAULT_GOST732_PDF,
-    DEFAULT_TOML_CONFIG,
     ensure_generated_charts,
 )
 from .back_and_appendices import build_gost732_back_and_appendices
@@ -24,23 +25,21 @@ def build_gost732_document(
     *,
     dash: DashStyle | str | None = None,
     amendment_right_10mm: bool = False,
-    toml_path: str | Path | None = DEFAULT_TOML_CONFIG,
+    config: str | Path | None = None,
 ) -> GostDocument:
-    """Собрать и сохранить полный .docx документ «Руководство и шаблон ГОСТ 7.32-2017»."""
+    """Собрать и сохранить полный .docx документ «Руководство и шаблон ГОСТ 7.32-2017».
+
+    ``config`` — путь к TOML v2: используется вместо встроенного пресета, ``dash`` / ``amendment_right_10mm``
+    накладываются поверх него.
+    """
     ensure_generated_charts()
 
-    overrides = {}
-    if dash is not None:
-        overrides["dash"] = dash
-    if amendment_right_10mm:
-        overrides["margin_right_mm"] = 10.0
-
-    cfg_file = Path(toml_path) if toml_path and Path(toml_path).is_file() else None
-    doc = create_document(
-        preset=StandardPreset.GOST_732_2017,
-        toml_path=cfg_file,
-        **overrides,
-    )
+    if config is not None:
+        cfg = apply_overrides(config_from_file(config), dash=dash, amendment_right_10mm=amendment_right_10mm)
+    else:
+        basics = Basics() if dash is None else Basics(dash=dash)
+        cfg = presets.gost_732_2017(basics, amendment_right_10mm=amendment_right_10mm)
+    doc = create_document(cfg)
 
     build_gost732_front_matter(doc)
     build_gost732_main_sections(doc)
@@ -61,6 +60,7 @@ def parse_args(argv: list[str] | None = None):
         help="Путь к итоговому .docx файлу (по умолчанию docs/output/Руководство_и_шаблон_ГОСТ_7.32-2017.docx).",
     )
     parser.add_argument("-o", "--out", dest="output_opt", default=None, help="Путь к выходному .docx файлу.")
+    parser.add_argument("--config", default=None, metavar="PATH", help=CONFIG_HELP)
     parser.add_argument("--dash", choices=["em", "en"], default=None, help="Вариант тире (em или en).")
     parser.add_argument(
         "--amendment-10mm",
@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> None:
             out_path,
             dash=args.dash,
             amendment_right_10mm=args.amendment_10mm,
+            config=args.config,
         )
     except PermissionError:
         print(

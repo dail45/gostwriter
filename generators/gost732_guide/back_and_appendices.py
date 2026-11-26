@@ -54,13 +54,13 @@ def _schema_box(doc, lines: list[tuple[str, WD_ALIGN_PARAGRAPH, bool, float] | t
             p.alignment = WD_ALIGN_PARAGRAPH.LEFT
             set_tabs(p._p.get_or_add_pPr(), [("left", half_tab_dxa)])
             r = p.add_run(f"{left_txt}\t{right_txt}")
-            r.font.name = doc.config.font_body
+            r.font.name = doc.config.basics.font_body
             r.font.size = Pt(sz)
         else:
             txt, align, caps, sz = item
             p.alignment = align
             r = p.add_run(txt)
-            r.font.name = doc.config.font_body
+            r.font.name = doc.config.basics.font_body
             r.font.size = Pt(sz)
             r.font.all_caps = caps
     add_text(doc, "", style=ParagraphStyle.NO_INDENT, space_before_pt=0, space_after_pt=6)
@@ -77,7 +77,7 @@ def build_gost732_back_and_appendices(doc) -> None:
         "В результате выполненной работы систематизированы и проиллюстрированы нормативные "
         "требования ГОСТ 7.32-2017 к составу, последовательности структурных элементов и правилам "
         "оформления отчетов о научно-исследовательской работе. Реализованный программный пресет "
-        "StyleConfig.gost_732_2017() и модуль структурных элементов НИР обеспечивают точное "
+        "presets.gost_732_2017() и модуль структурных элементов НИР обеспечивают точное "
         "воспроизведение требований стандарта в документах .docx и шаблонах .dotx.",
     )
     add_text(
@@ -96,7 +96,7 @@ def build_gost732_back_and_appendices(doc) -> None:
         "буквенные перечисления не содержат запрещенных букв ё, з, й, о, ч, ъ, ы, ь;",
         "формулы отделены свободными строками, экспликация начинается со слова «где» с абзацного отступа;",
         "список источников выстроен в порядке появления ссылок в тексте, а приложения обозначены допустимыми буквами с заголовками с прописной буквы.",
-    ])
+    ], auto_punctuate=False)
 
     # ==========================================================
     # СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ (п. 5.10, 6.16, Прил. Д)

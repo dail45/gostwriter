@@ -5,15 +5,14 @@ from __future__ import annotations
 import io
 import zipfile
 from pathlib import Path
-from typing import Any
 
 import docx
 from lxml import etree
 
 from ..authoring._context import unwrap_doc
-from ..authoring.document import GostDocument, create_document
-from ..config import StyleConfig, load_config
-from ..enums import ParagraphStyle, StandardPreset
+from ..authoring.document import GostDocument, _resolve_config, create_document
+from ..config import DocConfig
+from ..enums import StandardPreset
 from ..setup.styles import resolve_paragraph_style
 
 WML_DOC_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
@@ -83,47 +82,38 @@ def save_dotx(doc, out_path: str | Path) -> Path:
     return target
 
 
-def create_template_document(
-    preset: StandardPreset | str | None = None,
-    *,
-    config: StyleConfig | None = None,
-    toml_path: str | Path | None = None,
-    **overrides: Any,
-) -> GostDocument:
+def create_template_document(config: DocConfig | StandardPreset | str | Path | None = None) -> GostDocument:
     """
     Создать чистый документ-заготовку для шаблона .dotx:
     настроены поля, settings.xml, все экспресс-стили, word/numbering.xml и колонтитулы,
     а в теле документа оставлен один чистый стартовый абзац в стиле Обычный (Normal).
-    """
-    if config is not None:
-        cfg = config.with_overrides(**overrides) if overrides else config
-    else:
-        cfg = load_config(preset=preset, toml_path=toml_path, **overrides)
 
+    ``config`` — DocConfig, имя пресета / StandardPreset, путь к .toml (``Path`` / строка на ``.toml``) или None
+    (пресет ГОСТ 7.32-2017, как у create_document).
+    """
+    cfg = _resolve_config(config)
     gdoc = create_document(config=cfg)
     raw = gdoc.raw_doc
+    body_style = cfg.elements.body_style
 
     # Гарантируем ровно один чистый стартовый абзац со стилем Normal
     for extra in list(raw.paragraphs[1:]):
         extra._element.getparent().remove(extra._element)
     if raw.paragraphs:
         p0 = raw.paragraphs[0]
-        p0.style = resolve_paragraph_style(raw, ParagraphStyle.NORMAL)
+        p0.style = resolve_paragraph_style(raw, body_style, cfg)
         p0.text = ""
     else:
-        raw.add_paragraph(style=resolve_paragraph_style(raw, ParagraphStyle.NORMAL))
+        raw.add_paragraph(style=resolve_paragraph_style(raw, body_style, cfg))
 
     return gdoc
 
 
 def build_dotx_template(
     out_path: str | Path,
-    *,
-    preset: StandardPreset | str | None = None,
-    config: StyleConfig | None = None,
-    toml_path: str | Path | None = None,
-    **overrides: Any,
+    config: DocConfig | StandardPreset | str | Path | None = None,
 ) -> Path:
-    """Сгенерировать чистый шаблон .dotx для выбранного пресета/конфига и сохранить на диск."""
-    gdoc = create_template_document(preset=preset, config=config, toml_path=toml_path, **overrides)
+    """Сгенерировать чистый шаблон .dotx для выбранной конфигурации (DocConfig / имя / путь к .toml; None — пресет
+    ГОСТ 7.32-2017) и сохранить на диск."""
+    gdoc = create_template_document(config)
     return save_dotx(gdoc, out_path)

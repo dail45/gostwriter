@@ -49,6 +49,7 @@ from .formulas import (
     omml_sup,
 )
 from .lists import (
+    ListItem,
     add_bibliography,
     add_dash_list,
     add_digit_list,
@@ -84,6 +85,7 @@ __all__ = [
     "GostDocument",
     "NirAbstractData",
     "NirTitlePageData",
+    "ListItem",
     "Span",
     "SupervisorEntry",
     "add_appendix_heading",

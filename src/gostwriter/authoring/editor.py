@@ -9,74 +9,54 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
-from docx.enum.table import WD_ALIGN_VERTICAL
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
-from ..config import StyleConfig, load_config
-from ..enums import ParagraphStyle, StandardPreset
+from ..config import DocConfig
+from ..enums import StandardPreset
 from ..setup import setup_document
 from ..setup.styles import resolve_paragraph_style
-from ..setup.xml_utils import order_ppr, set_table_borders, set_table_cell_margins
-from ._context import unwrap_doc
+from ..setup.xml_utils import order_ppr
+from ._context import doc_config, remember_config, unwrap_doc
+from ._util import apply_cell_valign, apply_table_borders, apply_table_margins, to_wd_align
 from .lists import add_list
 from .text import TextContent, add_rich_runs, add_text
 
-_HEADING_STYLES = (
-    ParagraphStyle.HEADING_1,
-    ParagraphStyle.HEADING_2,
-    ParagraphStyle.HEADING_3,
-    ParagraphStyle.HEADING_4,
-    ParagraphStyle.HEADING_5,
-    ParagraphStyle.HEADING_6,
-    ParagraphStyle.HEADING_7,
-    ParagraphStyle.HEADING_8,
-    ParagraphStyle.HEADING_9,
-)
 
-_BUILTIN_HEADING_MAP: dict[str, int] = {
-    **{f"Heading {i}": i for i in range(1, 10)},
-    **{f"Заголовок {i}": i for i in range(1, 10)},
-    **{ParagraphStyle.HEADING_1.value: 1,
-       ParagraphStyle.HEADING_2.value: 2,
-       ParagraphStyle.HEADING_3.value: 3,
-       ParagraphStyle.HEADING_4.value: 4,
-       ParagraphStyle.HEADING_5.value: 5,
-       ParagraphStyle.HEADING_6.value: 6,
-       ParagraphStyle.HEADING_7.value: 7,
-       ParagraphStyle.HEADING_8.value: 8,
-       ParagraphStyle.HEADING_9.value: 9},
-}
+def _heading_name_map(cfg: DocConfig) -> dict[str, int]:
+    """Имена стилей заголовков -> уровень: шаблоны ``conversion.heading_name_templates`` и имена стилей уровней."""
+    mapping: dict[str, int] = {}
+    heads = cfg.elements.headings
+    templates = cfg.elements.conversion.heading_name_templates
+    for n in range(1, heads.max_level + 1):
+        for tmpl in templates:
+            mapping[tmpl.format(n=n)] = n
+    for n, key in enumerate(heads.levels, start=1):
+        sdef = cfg.styles.paragraph.get(key)
+        if sdef is not None:
+            mapping[sdef.name] = n
+    return mapping
 
-_NO_TOC_H1_TITLES = frozenset({
-    "РЕФЕРАТ",
-    "АННОТАЦИЯ",
-    "СОДЕРЖАНИЕ",
-    "ОГЛАВЛЕНИЕ",
-    "СПИСОК ИСПОЛНИТЕЛЕЙ",
-})
 
-_UNNUMBERED_H1_TITLES = frozenset({
-    "ВВЕДЕНИЕ",
-    "ЗАКЛЮЧЕНИЕ",
-    "ТЕРМИНЫ И ОПРЕДЕЛЕНИЯ",
-    "ПЕРЕЧЕНЬ СОКРАЩЕНИЙ И ОБОЗНАЧЕНИЙ",
-    "ОБОЗНАЧЕНИЯ И СОКРАЩЕНИЯ",
-    "ОПРЕДЕЛЕНИЯ, ОБОЗНАЧЕНИЯ И СОКРАЩЕНИЯ",
-    "СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ",
-    "СПИСОК ЛИТЕРАТУРЫ",
-})
+def _unnumbered_names(cfg: DocConfig) -> set[str]:
+    """Имена стилей структурных заголовков (без номера / вне оглавления)."""
+    heads = cfg.elements.headings
+    return {cfg.styles.paragraph[k].name for k in (heads.unnumbered, heads.no_toc) if k in cfg.styles.paragraph}
 
-_BODY_STYLE_NAMES = frozenset({
-    "Normal",
-    "Обычный",
-    "Body Text",
-    "Основной текст",
-    "Normal (Web)",
-    "Обычный (веб)",
-})
+
+def _style_name(style, cfg: DocConfig | None) -> str:
+    """Имя стиля Word по ключу / Enum (если конфиг его знает) либо сама строка."""
+    if cfg is not None:
+        try:
+            sdef = cfg.styles[style]
+        except KeyError:
+            sdef = None
+        name = getattr(sdef, "name", None)
+        if name:
+            return name
+    return str(getattr(style, "value", style))
 
 
 def _iter_all_paragraphs(raw_doc, *, include_tables: bool = True, include_headers_footers: bool = False) -> Iterator[Paragraph]:
@@ -99,11 +79,15 @@ def _iter_all_paragraphs(raw_doc, *, include_tables: bool = True, include_header
                 yield from hf.paragraphs
 
 
-def _style_matches(para: Paragraph, style: ParagraphStyle | str) -> bool:
-    target = style.value if isinstance(style, ParagraphStyle) else str(style)
+def _style_matches(para: Paragraph, style, cfg: DocConfig | None = None) -> bool:
+    """Совпадает ли стиль абзаца со стилем (ключ / Enum / имя); «Обычный» сравнивается по ``normal_style_names``."""
+    target = _style_name(style, cfg)
     sname = para.style.name if para.style is not None else ""
-    if target == ParagraphStyle.NORMAL.value or target == "Обычный":
-        return sname in {"Normal", "Обычный"}
+    if cfg is not None:
+        normal_names = set(cfg.elements.conversion.normal_style_names)
+        normal_names.add(_style_name(cfg.elements.body_style, cfg))
+        if target in normal_names:
+            return sname in normal_names
     return sname == target
 
 
@@ -112,17 +96,17 @@ def find_paragraphs(
     query: str | None = None,
     *,
     regex: bool = False,
-    style: ParagraphStyle | str | None = None,
+    style=None,
     exact: bool = False,
     in_tables: bool = False,
 ) -> list[Paragraph]:
-    """Найти все абзацы в документе по тексту/регулярному выражению и/или стилю."""
-    raw_doc, _cfg, _nh, _fn = unwrap_doc(doc)
+    """Найти все абзацы в документе по тексту/регулярному выражению и/или стилю (ключ, Enum или имя)."""
+    raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
     pattern = re.compile(query) if (query is not None and regex) else None
     results: list[Paragraph] = []
 
     for p in _iter_all_paragraphs(raw_doc, include_tables=in_tables, include_headers_footers=False):
-        if style is not None and not _style_matches(p, style):
+        if style is not None and not _style_matches(p, style, cfg):
             continue
         if query is not None:
             txt = p.text
@@ -144,7 +128,7 @@ def find_paragraph(
     query: str | None = None,
     *,
     regex: bool = False,
-    style: ParagraphStyle | str | None = None,
+    style=None,
     exact: bool = False,
     in_tables: bool = False,
     index: int = 0,
@@ -159,18 +143,19 @@ def find_paragraph(
     return None
 
 
-def _detect_heading_level(para: Paragraph) -> int | None:
+def _detect_heading_level(para: Paragraph, cfg: DocConfig) -> int | None:
     sname = para.style.name if para.style is not None else ""
-    if sname in _BUILTIN_HEADING_MAP:
-        return _BUILTIN_HEADING_MAP[sname]
-    if sname in {ParagraphStyle.HEADING_UNNUMBERED.value, ParagraphStyle.HEADING_NO_TOC.value}:
+    heading_names = _heading_name_map(cfg)
+    if sname in heading_names:
+        return heading_names[sname]
+    if sname in _unnumbered_names(cfg):
         return 1
     pPr = para._p.find(qn("w:pPr"))
     if pPr is not None:
         ol = pPr.find(qn("w:outlineLvl"))
         if ol is not None and ol.get(qn("w:val")) is not None:
             val = int(ol.get(qn("w:val")))
-            if 0 <= val <= 8:
+            if 0 <= val < cfg.elements.headings.max_level:
                 return val + 1
     return None
 
@@ -185,10 +170,10 @@ def find_heading(
     required: bool = True,
 ) -> Paragraph | None:
     """Найти абзац-заголовок раздела, подраздела или структурного элемента."""
-    raw_doc, _cfg, _nh, _fn = unwrap_doc(doc)
+    raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
     pattern = re.compile(title_query) if regex else None
     for p in raw_doc.paragraphs:
-        lvl = _detect_heading_level(p)
+        lvl = _detect_heading_level(p, cfg)
         if lvl is None:
             continue
         if level is not None and lvl != level:
@@ -324,9 +309,9 @@ def insert_at_section_end(doc, heading_query: str, *, level: int | None = None):
     Контекстный менеджер вставки в конец указанного раздела/подраздела
     (непосредственно перед следующим заголовком того же или более высокого уровня).
     """
-    raw_doc, _cfg, _nh, _fn = unwrap_doc(doc)
+    raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
     heading_p = find_heading(doc, heading_query, level=level, required=True)
-    target_lvl = _detect_heading_level(heading_p) or 1
+    target_lvl = _detect_heading_level(heading_p, cfg) or 1
 
     body = raw_doc._body._body
     children = list(body)
@@ -338,7 +323,7 @@ def insert_at_section_end(doc, heading_query: str, *, level: int | None = None):
         if el.tag == qn("w:sectPr"):
             break
         if el in p_map:
-            next_lvl = _detect_heading_level(p_map[el])
+            next_lvl = _detect_heading_level(p_map[el], cfg)
             if next_lvl is not None and next_lvl <= target_lvl:
                 break
         last_section_el = el
@@ -346,16 +331,16 @@ def insert_at_section_end(doc, heading_query: str, *, level: int | None = None):
     return insert_after(doc, last_section_el)
 
 
-def insert_text_before(doc, anchor, content: TextContent, *, style: ParagraphStyle | str = ParagraphStyle.NORMAL, **kwargs):
-    """Вставить один абзац текста со стилем из Enum строго перед якорем."""
+def insert_text_before(doc, anchor, content: TextContent, *, style=None, **kwargs):
+    """Вставить один абзац текста со стилем (None — ``cfg.elements.body_style``) строго перед якорем."""
     created = []
     with insert_before(doc, anchor):
         created.append(add_text(doc, content, style=style, **kwargs))
     return created[0]
 
 
-def insert_text_after(doc, anchor, content: TextContent, *, style: ParagraphStyle | str = ParagraphStyle.NORMAL, **kwargs):
-    """Вставить один абзац текста со стилем из Enum строго после якоря."""
+def insert_text_after(doc, anchor, content: TextContent, *, style=None, **kwargs):
+    """Вставить один абзац текста со стилем (None — ``cfg.elements.body_style``) строго после якоря."""
     created = []
     with insert_after(doc, anchor):
         created.append(add_text(doc, content, style=style, **kwargs))
@@ -512,12 +497,12 @@ def update_paragraph(
     paragraph: Paragraph,
     content: TextContent,
     *,
-    style: ParagraphStyle | str | None = None,
+    style=None,
 ) -> Paragraph:
     """Обновить содержимое и (опционально) стиль существующего абзаца без потери его позиции."""
     raw_doc = paragraph.part.document
     if style is not None:
-        paragraph.style = resolve_paragraph_style(raw_doc, style)
+        paragraph.style = resolve_paragraph_style(raw_doc, style, doc_config(raw_doc))
     for child in list(paragraph._p):
         if child.tag != qn("w:pPr"):
             paragraph._p.remove(child)
@@ -551,24 +536,23 @@ def set_table_cell(
     col_idx: int,
     content: TextContent,
     *,
-    style: ParagraphStyle | str | None = None,
+    style=None,
     align=None,
 ) -> Paragraph:
     """Обновить текст и форматирование ячейки существующей таблицы."""
     cell = table.cell(row_idx, col_idx)
-    raw_doc = cell._tc.getroottree()  # noqa: F841
     for extra in list(cell.paragraphs[1:]):
         extra._element.getparent().remove(extra._element)
     p = cell.paragraphs[0]
     if style is not None:
-        p.style = resolve_paragraph_style(p.part.document, style)
+        p.style = resolve_paragraph_style(p.part.document, style, doc_config(p.part.document))
     for child in list(p._p):
         if child.tag != qn("w:pPr"):
             p._p.remove(child)
     if content:
         add_rich_runs(p, content)
     if align is not None:
-        p.alignment = align
+        p.alignment = to_wd_align(align)
     return p
 
 
@@ -593,9 +577,11 @@ def append_table_row(
     row_values: Sequence[TextContent],
     *,
     col_aligns: Sequence | None = None,
-    style: ParagraphStyle | str = ParagraphStyle.TABLE_BODY,
+    style=None,
 ) -> int:
-    """Добавить строку в конец существующей таблицы с сохранением границ и ширины столбцов."""
+    """Добавить строку в конец существующей таблицы (стиль None — ``cfg.elements.table.body_style``)."""
+    if style is None:
+        style = doc_config(table.part.document).elements.table.body_style
     ref_idx = max(0, len(table.rows) - 1)
     _clone_table_row_after(table, ref_idx)
     new_idx = len(table.rows) - 1
@@ -611,9 +597,11 @@ def insert_table_row(
     row_values: Sequence[TextContent],
     *,
     col_aligns: Sequence | None = None,
-    style: ParagraphStyle | str = ParagraphStyle.TABLE_BODY,
+    style=None,
 ) -> int:
-    """Вставить новую строку в указанную позицию таблицы с сохранением границ и ширин."""
+    """Вставить новую строку в указанную позицию таблицы (стиль None — ``cfg.elements.table.body_style``)."""
+    if style is None:
+        style = doc_config(table.part.document).elements.table.body_style
     ref_idx = min(max(0, row_idx), len(table.rows) - 1)
     _clone_table_row_after(table, ref_idx, insert_at_idx=row_idx)
     for ci, val in enumerate(row_values):
@@ -634,7 +622,7 @@ def delete_table_row(table: Table, row_idx: int) -> None:
 class ConversionReport:
     """Статистика перевода существующего документа в целевой пресет."""
 
-    preset: StandardPreset
+    preset: str   # имя пресета/конфига (``cfg.name``)
     sections_updated: int = 0
     paragraphs_restyled: int = 0
     headings_converted: int = 0
@@ -712,31 +700,24 @@ def _has_visible_table_borders(tbl: Table) -> bool:
 
 def convert_to_preset(
     doc,
-    preset: StandardPreset | str = StandardPreset.GOST_732_2017,
+    config: DocConfig | StandardPreset | str | Path = StandardPreset.GOST_732_2017,
     *,
-    config: StyleConfig | None = None,
-    toml_path: str | Path | None = None,
     convert_builtin_styles: bool = True,
     clear_direct_formatting: bool = True,
     restyle_tables: bool = False,
     update_headers: bool = True,
-    **overrides: Any,
 ) -> ConversionReport:
     """
-    Перевести существующий открытый документ в пресет GOST_732_2017 или VKR_DIK_2018
-    без уничтожения его содержимого, таблиц, рисунков, сносок и пользовательских списков.
+    Перевести существующий открытый документ в целевую конфигурацию (``DocConfig``, имя / ``StandardPreset``
+    пресета либо путь к TOML v2: ``Path`` / строка на ``.toml``) без уничтожения его содержимого, таблиц, рисунков, сносок и пользовательских списков.
+    Правила распознавания стилей и заголовков — ``cfg.elements.conversion``.
     """
-    raw_doc, _old_cfg, _old_nh, fn = unwrap_doc(doc)
+    from .document import _resolve_config
 
-    if config is not None:
-        new_cfg = config.with_overrides(**overrides) if overrides else config
-    else:
-        cfg_file = Path(toml_path) if toml_path and Path(toml_path).is_file() else None
-        new_cfg = (
-            StyleConfig.from_toml(cfg_file, preset=preset, **overrides)
-            if cfg_file
-            else StyleConfig.for_preset(preset, **overrides)
-        )
+    raw_doc, _old_cfg, _old_nh, fn = unwrap_doc(doc)
+    new_cfg = _resolve_config(config)
+    conv = new_cfg.elements.conversion
+    heads = new_cfg.elements.headings
 
     ctx = setup_document(
         raw_doc,
@@ -747,82 +728,80 @@ def convert_to_preset(
         apply_headers_footers=update_headers,
     )
 
+    remember_config(raw_doc, new_cfg)
     if hasattr(doc, "config"):
         doc.config = new_cfg
     if hasattr(doc, "numbering"):
         doc.numbering = ctx.numbering
 
-    fn_updated = fn.sync_format(
-        closing_paren=new_cfg.footnote_closing_paren,
-        font_name=new_cfg.font_body,
-        size_pt=new_cfg.size_footnote_pt,
-    )
+    fn_updated = fn.sync_format(new_cfg.elements.footnote, styles=new_cfg.styles)
 
     report = ConversionReport(
-        preset=new_cfg.preset,
+        preset=new_cfg.name,
         sections_updated=len(raw_doc.sections),
         footnotes_updated=fn_updated,
     )
+
+    heading_names = _heading_name_map(new_cfg)
+    unnumbered_names = _unnumbered_names(new_cfg)
+    no_toc_titles = frozenset(conv.no_toc_h1_titles)
+    unnumbered_titles = frozenset(conv.unnumbered_h1_titles)
+    body_names = frozenset(conv.body_style_names)
+    list_map = dict(conv.list_style_map)
+    keep_names = {_style_name(k, new_cfg) for k in conv.keep_style_keys}
+    clear_keys = (conv.body_target_style, *conv.keep_style_keys)
 
     for para in raw_doc.paragraphs:
         sname = para.style.name if para.style is not None else ""
         is_heading = False
 
         if convert_builtin_styles:
-            if sname in _BUILTIN_HEADING_MAP or sname in {
-                ParagraphStyle.HEADING_UNNUMBERED.value,
-                ParagraphStyle.HEADING_NO_TOC.value,
-            }:
+            if sname in heading_names or sname in unnumbered_names:
                 is_heading = True
-                clean_title = para.text.strip().rstrip(".:").upper()
-                if clean_title in _NO_TOC_H1_TITLES:
-                    para.style = resolve_paragraph_style(raw_doc, ParagraphStyle.HEADING_NO_TOC)
+                clean_title = para.text.strip().rstrip(conv.title_strip_chars).upper()
+                if clean_title in no_toc_titles:
+                    para.style = resolve_paragraph_style(raw_doc, heads.no_toc, new_cfg)
                     report.headings_converted += 1
-                elif clean_title in _UNNUMBERED_H1_TITLES:
-                    para.style = resolve_paragraph_style(raw_doc, ParagraphStyle.HEADING_UNNUMBERED)
+                elif clean_title in unnumbered_titles:
+                    para.style = resolve_paragraph_style(raw_doc, heads.unnumbered, new_cfg)
                     report.headings_converted += 1
-                elif sname in _BUILTIN_HEADING_MAP:
-                    lvl = _BUILTIN_HEADING_MAP[sname]
-                    para.style = resolve_paragraph_style(raw_doc, _HEADING_STYLES[lvl - 1])
+                elif sname in heading_names:
+                    lvl = heading_names[sname]
+                    para.style = resolve_paragraph_style(raw_doc, heads.levels[lvl - 1], new_cfg)
                     report.headings_converted += 1
-            elif sname in _BODY_STYLE_NAMES:
-                para.style = resolve_paragraph_style(raw_doc, ParagraphStyle.NORMAL)
+            elif sname in body_names:
+                para.style = resolve_paragraph_style(raw_doc, conv.body_target_style, new_cfg)
                 report.paragraphs_restyled += 1
-            elif sname in {"List Bullet", "Маркированный список"}:
-                para.style = resolve_paragraph_style(raw_doc, ParagraphStyle.LIST_DASH)
+            elif sname in list_map:
+                para.style = resolve_paragraph_style(raw_doc, list_map[sname], new_cfg)
                 report.paragraphs_restyled += 1
-            elif sname in {"List Number", "Нумерованный список"}:
-                para.style = resolve_paragraph_style(raw_doc, ParagraphStyle.LIST_DIGIT)
-                report.paragraphs_restyled += 1
-            elif sname in {ParagraphStyle.NO_INDENT.value, ParagraphStyle.POINT.value}:
+            elif sname in keep_names:
                 report.paragraphs_restyled += 1
         else:
-            is_heading = _detect_heading_level(para) is not None
+            is_heading = _detect_heading_level(para, new_cfg) is not None
 
         if clear_direct_formatting and (
-            is_heading
-            or _style_matches(para, ParagraphStyle.NORMAL)
-            or _style_matches(para, ParagraphStyle.NO_INDENT)
-            or _style_matches(para, ParagraphStyle.POINT)
+            is_heading or any(_style_matches(para, key, new_cfg) for key in clear_keys)
         ):
             if _clear_direct_para_formatting(para, is_heading=is_heading):
                 report.direct_formatting_cleared += 1
 
     if restyle_tables:
-        hdr_style = resolve_paragraph_style(raw_doc, ParagraphStyle.TABLE_HEADER)
-        body_style = resolve_paragraph_style(raw_doc, ParagraphStyle.TABLE_BODY)
+        fmt = new_cfg.styles.table[conv.restyle_tables_format]
+        hdr_style = resolve_paragraph_style(raw_doc, conv.restyle_header_style, new_cfg)
+        body_style = resolve_paragraph_style(raw_doc, conv.restyle_body_style, new_cfg)
         for tbl in raw_doc.tables:
             if not _has_visible_table_borders(tbl):
                 continue
-            set_table_borders(tbl)
-            set_table_cell_margins(tbl, top=45, bottom=45, left=90, right=90)
+            apply_table_borders(tbl, fmt)
+            apply_table_margins(tbl, fmt)
             for ri, row in enumerate(tbl.rows):
                 target_st = hdr_style if ri == 0 else body_style
                 trPr = row._tr.get_or_add_trPr()
-                if ri == 0 and trPr.find(qn("w:tblHeader")) is None:
+                if ri == 0 and fmt.repeat_header and trPr.find(qn("w:tblHeader")) is None:
                     trPr.append(OxmlElement("w:tblHeader"))
                 for cell in row.cells:
-                    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                    apply_cell_valign(cell, fmt)
                     for cp in cell.paragraphs:
                         cp.style = target_st
             report.tables_updated += 1

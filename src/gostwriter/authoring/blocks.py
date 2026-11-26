@@ -4,15 +4,14 @@ from __future__ import annotations
 
 from typing import Callable, Sequence
 
-from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.shared import Mm, Pt
 
-from ..enums import AppendixStatus, CharacterStyle, ParagraphStyle
+from ..enums import AppendixStatus
 from ..setup.headers_footers import add_field
 from ..setup.styles import resolve_paragraph_style
-from ..setup.xml_utils import set_table_borders, set_table_cell_margins
 from ._context import unwrap_doc
-from .text import Span, TextContent, add_heading, add_rich_runs, add_text
+from ._util import UNSET, add_spacer, apply_run_props, apply_table_format, format_kwargs
+from .text import Span, TextContent, add_rich_runs, add_text
 
 
 def _is_single_rich_content(content: object) -> bool:
@@ -25,159 +24,141 @@ def _is_single_rich_content(content: object) -> bool:
 
 def add_toc(
     doc,
-    levels: str = "1-4",
+    levels: str | None = None,
     *,
-    heading: str | None = "СОДЕРЖАНИЕ",
-    placeholder: str = "Для обновления оглавления нажмите F9 в Microsoft Word",
+    heading: str | None = UNSET,  # type: ignore[assignment]
+    placeholder: str | None = None,
 ):
-    """Вставить оглавление (заголовок вне оглавления + автообновляемое поле Word TOC)."""
+    """Вставить оглавление (заголовок вне оглавления + автообновляемое поле Word TOC).
+
+    Умолчания берутся из ``cfg.elements.toc``: ``levels=None`` — ``toc.levels``, ``placeholder=None`` —
+    ``toc.placeholder``, ``heading`` не передан — ``toc.heading``; ``heading=None`` или ``""`` — без заголовка.
+    """
     _raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
+    spec = cfg.elements.toc
+    if heading is UNSET:
+        heading = spec.heading
+    if levels is None:
+        levels = spec.levels
+    if placeholder is None:
+        placeholder = spec.placeholder
     if heading:
-        add_heading(doc, heading, level=1, numbered=False, in_toc=False)
-    p = add_text(doc, "", style=ParagraphStyle.NO_INDENT)
+        add_text(doc, heading, style=spec.heading_style)
+    p = add_text(doc, "", style=spec.paragraph_style)
     add_field(
         p,
-        f'TOC \\o "{levels}" \\h \\z \\u',
-        font_name=cfg.font_body,
-        font_size_pt=cfg.size_body_pt,
+        spec.field_template.format(levels=levels),
+        font_name=spec.font,
+        font_size_pt=spec.size_pt,
         placeholder=placeholder,
     )
     return p
 
 
-def add_note(doc, content: TextContent | Sequence[TextContent]):
-    """Вставить одиночное или множественное Примечание согласно StyleConfig."""
-    _raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
-    dash = cfg.dash_char
+def _labeled_content(spec, content, *, dash: str, merge_label: bool) -> list:
+    """Сегменты «Метка — содержимое»: метка (со стилем разрядки или простой строкой) + ``single_after_label``."""
+    after = spec.single_after_label.format(dash=dash)
+    if spec.label_char_style is not None:
+        segs: list = [Span(spec.label_single, style=spec.label_char_style), after]
+    elif merge_label:
+        segs = [f"{spec.label_single}{after}"]
+    else:
+        segs = [spec.label_single, after]
+    if isinstance(content, (str, Span)):
+        segs.append(content)
+    else:
+        segs.extend(content)
+    return segs
 
+
+def _label_plural(spec):
+    if spec.label_char_style is not None:
+        return Span(spec.label_plural, style=spec.label_char_style)
+    return spec.label_plural
+
+
+def _add_labeled_block(doc, spec, content, *, dash: str, merge_label: bool):
+    """Общая сборка «Примечание/Пример»: одиночный вариант или заголовок + пронумерованные пункты."""
     if _is_single_rich_content(content):
-        label = (
-            Span("Примечание", style=CharacterStyle.LETTER_SPACED)
-            if cfg.label_letter_spacing
-            else "Примечание"
-        )
-        segs: list = [label, f" {dash} "]
-        if isinstance(content, (str, Span)):
-            segs.append(content)
-        else:
-            segs.extend(content)
-        return add_text(doc, segs, style=ParagraphStyle.NOTE)
+        return add_text(doc, _labeled_content(spec, content, dash=dash, merge_label=merge_label), style=spec.style)
 
     items = list(content)
-    title_seg = (
-        Span("Примечания", style=CharacterStyle.LETTER_SPACED)
-        if cfg.label_letter_spacing
-        else "Примечания"
-    )
-    add_text(doc, [title_seg], style=ParagraphStyle.NOTE, space_after_pt=0, keep_with_next=True)
+    add_text(doc, [_label_plural(spec)], style=spec.style, **format_kwargs(spec.title_format))
     result = []
     for idx, item in enumerate(items, start=1):
-        segs = [f"{idx} "]
+        segs = [spec.item_template.format(idx=idx)]
         if isinstance(item, (str, Span)):
             segs.append(item)
         else:
             segs.extend(item)
+        is_last = idx == len(items)
         p = add_text(
             doc,
             segs,
-            style=ParagraphStyle.NOTE,
-            space_before_pt=0,
-            space_after_pt=0 if idx < len(items) else 6,
+            style=spec.style,
+            **format_kwargs(
+                spec.item_format,
+                space_after_pt=spec.last_item_space_after_pt if is_last else spec.item_format.space_after_pt,
+            ),
         )
         result.append(p)
     return result
+
+
+def add_note(doc, content: TextContent | Sequence[TextContent]):
+    """Вставить одиночное или множественное Примечание согласно ``cfg.elements.note``."""
+    _raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
+    return _add_labeled_block(doc, cfg.elements.note, content, dash=cfg.dash_char, merge_label=False)
 
 
 def add_example(doc, content: TextContent | Sequence[TextContent]):
-    """Вставить одиночный или множественный Пример согласно StyleConfig."""
+    """Вставить одиночный или множественный Пример согласно ``cfg.elements.example``."""
     _raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
-    dash = cfg.dash_char
-
-    if _is_single_rich_content(content):
-        segs: list = [f"Пример {dash} "]
-        if isinstance(content, (str, Span)):
-            segs.append(content)
-        else:
-            segs.extend(content)
-        return add_text(doc, segs, style=ParagraphStyle.EXAMPLE)
-
-    items = list(content)
-    add_text(doc, "Примеры", style=ParagraphStyle.EXAMPLE, space_after_pt=0, keep_with_next=True)
-    result = []
-    for idx, item in enumerate(items, start=1):
-        segs = [f"{idx} "]
-        if isinstance(item, (str, Span)):
-            segs.append(item)
-        else:
-            segs.extend(item)
-        p = add_text(
-            doc,
-            segs,
-            style=ParagraphStyle.EXAMPLE,
-            space_before_pt=0,
-            space_after_pt=3 if idx == len(items) else 0,
-        )
-        result.append(p)
-    return result
+    return _add_labeled_block(doc, cfg.elements.example, content, dash=cfg.dash_char, merge_label=True)
 
 
 def add_code_block(doc, lines: Sequence[str], caption: str | None = None):
-    """Вставить блок листинга программного кода стилем ParagraphStyle.CODE_BLOCK."""
+    """Вставить блок листинга программного кода стилем ``cfg.elements.code.style``."""
+    _raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
+    spec = cfg.elements.code
     lines_list = list(lines)
     if caption:
-        add_text(
-            doc,
-            caption,
-            style=ParagraphStyle.NORMAL,
-            space_before_pt=6,
-            space_after_pt=4,
-            first_line_cm=0.0,
-            keep_with_next=True,
-        )
+        add_text(doc, caption, style=spec.caption_style, **format_kwargs(spec.caption_format))
     created = []
     for i, line in enumerate(lines_list):
         p = add_text(
             doc,
-            line if line else " ",
-            style=ParagraphStyle.CODE_BLOCK,
-            keep_with_next=(i < len(lines_list) - 1),
+            line if line else spec.empty_line_text,
+            style=spec.style,
+            keep_with_next=(i < len(lines_list) - 1) if spec.keep_lines_together else None,
         )
         created.append(p)
-    add_text(doc, "", style=ParagraphStyle.NO_INDENT, space_before_pt=0, space_after_pt=6)
+    add_spacer(doc, spec.trailing_spacer)
     return created
 
 
 def add_appendix_heading(doc, code: str, status: AppendixStatus | str, title: str):
     """
     Вставить заголовок приложения единым абзацем (outlineLvl=0) с мягкими переносами,
-    чтобы автооглавление Word выводило приложение одной строкой.
+    чтобы автооглавление Word выводило приложение одной строкой. Оформление — ``cfg.elements.appendix``.
     """
     _raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
+    spec = cfg.elements.appendix
     status_str = status.value if isinstance(status, AppendixStatus) else str(status)
 
-    p = add_text(doc, "", style=ParagraphStyle.APPENDIX)
+    p = add_text(doc, "", style=spec.style)
 
-    r1 = p.add_run(f"ПРИЛОЖЕНИЕ {code}")
-    r1.bold = True
-    r1.font.all_caps = True
+    r1 = p.add_run(spec.code_template.format(label=spec.label, code=code))
+    apply_run_props(r1, spec.label_run)
     r1.add_break()
 
-    r2 = p.add_run(f"({status_str})")
-    if cfg.appendix_title_all_caps:
-        # В ВКР статус набирается курсивом
-        r2.bold = False
-        r2.italic = True
-    else:
-        # В ГОСТ 7.32-2017 (Приложения А-Е) статус набирается прямым полужирным
-        r2.bold = True
-        r2.italic = False
-    r2.font.all_caps = False
+    r2 = p.add_run(spec.status_template.format(status=status_str))
+    apply_run_props(r2, spec.status_run)
     r2.add_break()
 
-    title_str = title.upper() if cfg.appendix_title_all_caps else title
+    title_str = title.upper() if spec.title_upper else title
     r3 = p.add_run(title_str)
-    r3.bold = True
-    r3.font.all_caps = cfg.appendix_title_all_caps
+    apply_run_props(r3, spec.title_run)
     return p
 
 
@@ -188,32 +169,27 @@ def add_callout_box(
     *,
     width_mm: float | None = None,
 ):
-    """Визуально обособленная рамка (по умолчанию во всю ширину полосы набора из StyleConfig)."""
+    """Визуально обособленная рамка (по умолчанию во всю ширину полосы набора), оформление — ``cfg.elements.callout``."""
     raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
+    spec = cfg.elements.callout
+    fmt = cfg.styles.table[spec.format]
     box_w = width_mm if width_mm is not None else cfg.body_width_mm
 
     tbl = raw_doc.add_table(rows=1, cols=1)
-    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-    tbl.autofit = False
+    apply_table_format(tbl, fmt)
     tbl.columns[0].width = Mm(box_w)
-    set_table_borders(
-        tbl,
-        top=("single", 6, "555555"),
-        bottom=("single", 6, "555555"),
-        left=("single", 6, "555555"),
-        right=("single", 6, "555555"),
-        insideH=("nil", 0, "auto"),
-        insideV=("nil", 0, "auto"),
-    )
-    set_table_cell_margins(tbl, top=100, bottom=100, left=140, right=140)
     cell = tbl.cell(0, 0)
     cell.width = Mm(box_w)
     p0 = cell.paragraphs[0]
-    p0.style = resolve_paragraph_style(raw_doc, ParagraphStyle.NO_INDENT)
+    p0.style = resolve_paragraph_style(raw_doc, spec.title_style, cfg)
     p0.text = ""
-    add_rich_runs(p0, [Span(title, bold=True, italic=True, size_pt=12)])
-    p0.paragraph_format.space_after = Pt(6)
-    p0.paragraph_format.keep_with_next = True
+    run = spec.title_run
+    add_rich_runs(
+        p0,
+        [Span(title, bold=run.bold, italic=run.italic, underline=run.underline, size_pt=run.size_pt, font_name=run.font)],
+    )
+    p0.paragraph_format.space_after = Pt(spec.title_space_after_pt)
+    p0.paragraph_format.keep_with_next = spec.title_keep_with_next
     builder_fn(cell, raw_doc)
-    add_text(doc, "", style=ParagraphStyle.NO_INDENT, space_before_pt=0, space_after_pt=6)
+    add_spacer(doc, spec.trailing_spacer)
     return tbl

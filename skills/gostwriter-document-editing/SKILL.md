@@ -15,18 +15,33 @@ Preserves existing margins, headers/footers, custom lists, existing footnotes, l
 ```python
 from gostwriter import StandardPreset, open_document
 
-doc = open_document("existing.docx")  # defaults to GOST_732_2017 styles for new inserts, apply_preset=False
+doc = open_document("existing.docx")  # config=None -> GOST_732_2017 styles for new inserts, apply_preset=False
+# The second argument (`config`) is a DocConfig, a preset name / StandardPreset, or a path to a TOML v2 file:
+doc = open_document("existing.docx", StandardPreset.GOST_732_2017)
 ```
 
 ### Mode B: Full Standardization (`apply_preset=True` or `convert_to_preset`)
 Converts an arbitrary unstyled/messy document into **GOST 7.32-2017** (`StandardPreset.GOST_732_2017`, default) or **VKR Dik 2018** (`StandardPreset.VKR_DIK_2018`, only when requested) while keeping all text, tables, formulas, images, footnotes, and landscape page geometry intact.
 
 ```python
-doc = open_document("draft.docx", preset=StandardPreset.GOST_732_2017, apply_preset=True, restyle_tables=True)
+doc = open_document("draft.docx", StandardPreset.GOST_732_2017, apply_preset=True, restyle_tables=True)
 # OR convert later on an already opened document:
 report = doc.convert_to_preset(StandardPreset.GOST_732_2017, restyle_tables=True)
 print(report)  # ConversionReport(preset=..., sections_updated=..., headings_converted=..., ...)
 ```
+
+The target standard is a **configuration**: `convert_to_preset(doc, config)` / `open_document(path, config, apply_preset=True)` take a `DocConfig`, a preset name / `StandardPreset`, or a `.toml` path. Customise the target in code instead of passing kwargs (there is no `doc_code=` / `dash=` / `toml_path=` any more):
+
+```python
+from gostwriter import Basics, presets
+
+cfg = presets.vkr_dik_2018(Basics(dash="en"))              # only when VKR is explicitly requested
+cfg.header_footer.doc_code.text = "12345.ДП26.101201109 81"   # document code of the VKR header
+report = doc.convert_to_preset(cfg, restyle_tables=True)
+# or from a file: doc.convert_to_preset("my_target.toml")   (TOML v2: extends = "gost_732_2017" + your differences)
+```
+
+What counts as a "heading" / "body paragraph" / "list style" during conversion (`РЕФЕРАТ` / `ВВЕДЕНИЕ` title sets, `Heading {n}` name templates, `List Bullet` -> `list_dash` map, ...) is configurable too: `cfg.elements.conversion`.
 
 ## 1. Search Anchors (`find_*`)
 
@@ -58,8 +73,8 @@ with doc.insert_at_section_end("Аналитический обзор"):
 ```
 
 Single-call convenience helpers are also available:
-- `doc.insert_text_before(anchor, content, style=ParagraphStyle.NORMAL, **kwargs)`
-- `doc.insert_text_after(anchor, content, style=ParagraphStyle.NORMAL, **kwargs)`
+- `doc.insert_text_before(anchor, content, style=None, **kwargs)`  (`style`: key / enum / Word name; `None` -> `cfg.elements.body_style`)
+- `doc.insert_text_after(anchor, content, style=None, **kwargs)`
 - `doc.insert_list_before(anchor, items, kind=ListKind.DIGIT, **kwargs)`
 - `doc.insert_list_after(anchor, items, kind=ListKind.DIGIT, **kwargs)`
 - `doc.remove_block(paragraph_or_table_or_list)`
@@ -90,7 +105,7 @@ delete_table_row(tbl, 3)
 
 ## 5. What `convert_to_preset(...)` Preserves vs Normalizes
 
-- **Preserves**: existing custom lists (`List Bullet` / non-library `numId`), all `<w:footnote>` entries (syncing closing `)` per GOST `False` vs VKR `True`), embedded images, OMML equations, landscape sections (`orientation == LANDSCAPE`), and **borderless layout tables** (even when `restyle_tables=True`!).
+- **Preserves**: existing custom lists (`List Bullet` / non-library `numId`), all `<w:footnote>` entries (syncing the closing `)` per `cfg.elements.footnote.closing_paren`: GOST `False` vs VKR `True`), embedded images, OMML equations, landscape sections (`orientation == LANDSCAPE`), and **borderless layout tables** (even when `restyle_tables=True`!).
 - **Normalizes**: margins & running headers/footers across all sections, built-in `Heading 1..9` / `Normal` / `List Bullet` / `List Number` styles mapped to `gostwriter` equivalents (`Реферат`/`Содержание` -> `HEADING_NO_TOC`, `Введение`/`Заключение` -> `HEADING_UNNUMBERED`), removes conflicting direct font/color/alignment overrides on body & heading runs while sparing `CharacterStyle` inline runs (like `Код (в тексте)`).
 
 ## Runnable Example

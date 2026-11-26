@@ -14,7 +14,6 @@ from docx.shared import Mm, Pt, RGBColor
 from lxml import etree
 
 from gostwriter import (
-    AbstractNumId,
     AppendixStatus,
     ApprovalBlock,
     CharacterStyle,
@@ -22,15 +21,14 @@ from gostwriter import (
     DashStyle,
     ExecutorEntry,
     FootnoteManager,
+    ListItem,
     ListKind,
     NestedListIndentMode,
     NirAbstractData,
     NirTitlePageData,
-    PageNumberPosition,
     ParagraphStyle,
     Span,
     StandardPreset,
-    StyleConfig,
     SupervisorEntry,
     add_appendix_heading,
     add_bibliography,
@@ -79,6 +77,7 @@ from gostwriter import (
     validate_appendix_code,
 )
 from gostwriter.authoring.formulas import _calc_dik_where_tabs_dxa
+from gostwriter.config import Basics, presets
 from gostwriter.exporters.dotx_writer import WML_DOC_MAIN, WML_TEMPLATE_MAIN
 from gostwriter.setup.xml_utils import W_NS
 
@@ -107,27 +106,22 @@ class TestTask0DigitLists(unittest.TestCase):
 
 
 class TestTask02DashConfig(unittest.TestCase):
-    """Проверка Задачи 0.2: конфигурация тире (em/en dash) и загрузка из TOML."""
+    """Проверка Задачи 0.2: конфигурация тире (em/en dash) через Basics пресета (загрузка из TOML: phase 5)."""
 
-    def test_default_is_em_dash_and_toml_switching(self) -> None:
-        default_cfg = StyleConfig()
-        self.assertEqual(default_cfg.dash, DashStyle.EM_DASH)
-        self.assertEqual(default_cfg.dash_char, "\u2014")
+    # TOML v2: phase 5 (чтение из TOML вернётся в фазе 5; пока то же значение собирается в коде через Basics)
+    def test_default_is_em_dash_and_basics_switching(self) -> None:
+        default_cfg = presets.vkr_dik_2018()
+        self.assertEqual(default_cfg.basics.dash, DashStyle.EM_DASH)
+        self.assertEqual(default_cfg.dash_char, "—")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            toml_file = Path(tmp) / "custom.toml"
-            toml_file.write_text(
-                '[general]\ndash = "en"\ndefault_preset = "gost_732_2017"\n',
-                encoding="utf-8",
-            )
-            cfg = StyleConfig.from_toml(toml_file)
-            self.assertEqual(cfg.dash, DashStyle.EN_DASH)
-            self.assertEqual(cfg.dash_char, "\u2013")
-            self.assertEqual(cfg.preset, StandardPreset.GOST_732_2017)
+        cfg = presets.gost_732_2017(Basics(dash=DashStyle.EN_DASH))
+        self.assertEqual(cfg.basics.dash, DashStyle.EN_DASH)
+        self.assertEqual(cfg.dash_char, "–")
+        self.assertEqual(cfg.name, StandardPreset.GOST_732_2017)
 
     def test_dash_propagates_to_bullets_notes_tables_and_explication(self) -> None:
         for dash_style, expected_char in ((DashStyle.EM_DASH, "\u2014"), (DashStyle.EN_DASH, "\u2013")):
-            doc = create_document(StandardPreset.VKR_DIK_2018, dash=dash_style)
+            doc = create_document(presets.vkr_dik_2018(Basics(dash=dash_style)))
             add_note(doc, "Проверка примечания.")
             add_example(doc, "Проверка примера.")
             add_table(doc, [["A"]], [["1"]], [50], caption_num="1", caption_title="Заголовок")
@@ -148,7 +142,7 @@ class TestTask02DashConfig(unittest.TestCase):
             self.assertIn(f"где\tx\u00A0{expected_char}\tвеличина.", full_text)
 
             # Проверяем сохранение исходного формата ГОСТ 7.32-2017
-            doc_gost = create_document(StandardPreset.GOST_732_2017, dash=dash_style)
+            doc_gost = create_document(presets.gost_732_2017(Basics(dash=dash_style)))
             add_formula(doc_gost, omml_run("x"), number_str="1", explication=[("x", "величина")])
             full_text_gost = "\n".join(p.text for p in doc_gost.raw_doc.paragraphs)
             self.assertIn(f"где\tx\t{expected_char}\tвеличина.", full_text_gost)
@@ -169,11 +163,11 @@ class TestTask03LibraryApiAndEnums(unittest.TestCase):
 
         dash_ps = add_dash_list(doc, ["Пункт 1", "Пункт 2"], auto_punctuate=True)
         self.assertEqual(dash_ps[0].style.name, ParagraphStyle.LIST_DASH.value)
-        self.assertTrue(dash_ps[0].text.endswith(";"))
+        self.assertTrue(dash_ps[0].text.endswith(","))
         self.assertTrue(dash_ps[1].text.endswith("."))
 
         # Проверка защиты от запрещённых букв (ё, з, й, о, ч, ъ, ы, ь) при >7 элементах
-        letter_ps = add_list(doc, [f"элемент {i}" for i in range(1, 10)], kind=ListKind.LETTER)
+        letter_ps = add_list(doc, [f"элемент {i}" for i in range(1, 10)], kind=ListKind.LETTER, auto_punctuate=False)
         self.assertEqual(letter_ps[6].text, "элемент 7")
         self.assertEqual(letter_ps[7].text, "элемент 8")
         self.assertEqual(letter_ps[8].text, "элемент 9")
@@ -218,7 +212,8 @@ class TestTask2Gost732Features(unittest.TestCase):
         self.assertAlmostEqual(sec.right_margin.mm, 15.0, places=1)
         self.assertAlmostEqual(sec.top_margin.mm, 20.0, places=1)
         self.assertAlmostEqual(sec.bottom_margin.mm, 20.0, places=1)
-        self.assertEqual(doc.config.page_number_pos, PageNumberPosition.BOTTOM_CENTER)
+        self.assertEqual(doc.config.header_footer.page_number.where, "bottom")
+        self.assertIsNone(doc.config.header_footer.doc_code)
 
         # Заголовок 1 слева с отступом 1.25 см без all_caps
         h1 = raw.styles[ParagraphStyle.HEADING_1.value]
@@ -293,7 +288,7 @@ class TestTask3DotxTemplates(unittest.TestCase):
                 (StandardPreset.GOST_732_2017, ""),
             ):
                 out_path = Path(tmp) / f"{preset.value}.dotx"
-                build_dotx_template(out_path, preset=preset)
+                build_dotx_template(out_path, config=preset)
                 self.assertTrue(out_path.is_file())
 
                 with zipfile.ZipFile(out_path, "r") as zf:
@@ -332,9 +327,9 @@ class TestEditingAndConversion(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dotx_path = Path(tmp) / "gost_tpl.dotx"
             out_docx = Path(tmp) / "filled.docx"
-            build_dotx_template(dotx_path, preset=StandardPreset.GOST_732_2017)
+            build_dotx_template(dotx_path, config=StandardPreset.GOST_732_2017)
 
-            doc = open_document(dotx_path, preset=StandardPreset.GOST_732_2017)
+            doc = open_document(dotx_path, config=StandardPreset.GOST_732_2017)
             doc.add_heading("ВВЕДЕНИЕ", level=1, numbered=False)
             doc.add_text("Текст отчёта из шаблона.")
             doc.add_digit_list(["Пункт 1", "Пункт 2"])
@@ -381,7 +376,7 @@ class TestEditingAndConversion(unittest.TestCase):
             fn_mgr.finalize_blob()
             raw.save(str(src_path))
 
-            doc = open_document(src_path, preset=StandardPreset.GOST_732_2017, apply_preset=False)
+            doc = open_document(src_path, config=StandardPreset.GOST_732_2017, apply_preset=False)
             self.assertEqual(doc.footnotes.count_existing(), 1)
 
             anchor = doc.find_paragraph("Исходный буллит")
@@ -439,7 +434,7 @@ class TestEditingAndConversion(unittest.TestCase):
 
         # Замена якоря-плейсхолдера позиционной вставкой списка
         with doc.insert_before("{{PLACEHOLDER}}", replace_anchor=True):
-            doc.add_digit_list(["Шаг 1", "Шаг 2"])
+            doc.add_digit_list(["Шаг 1", "Шаг 2"], auto_punctuate=False)
 
         # Вставка абзаца строго после "Первый абзац."
         doc.insert_text_after("Первый абзац.", "Вставка сразу после первого.")
@@ -491,7 +486,9 @@ class TestEditingAndConversion(unittest.TestCase):
             self.assertLess(tbl_idx, concl_idx)
 
     def test_replace_text_split_runs_and_placeholders_preserve_objects(self) -> None:
-        doc = create_document(StandardPreset.VKR_DIK_2018, doc_code="{{DOC_CODE}}")
+        cfg_code = presets.vkr_dik_2018()
+        cfg_code.header_footer.doc_code.text = "{{DOC_CODE}}"
+        doc = create_document(cfg_code)
         p_split = doc.raw_doc.add_paragraph(style=ParagraphStyle.NORMAL.value)
         r1 = p_split.add_run("Автор: {{AUT")
         r1.bold = True
@@ -604,7 +601,7 @@ class TestEditingAndConversion(unittest.TestCase):
             # 1) Перевод в ГОСТ 7.32-2017 при открытии
             doc = open_document(
                 raw_path,
-                preset=StandardPreset.GOST_732_2017,
+                config=StandardPreset.GOST_732_2017,
                 apply_preset=True,
                 restyle_tables=True,
             )
@@ -641,7 +638,9 @@ class TestEditingAndConversion(unittest.TestCase):
             self.assertEqual(gost_raw.tables[1].cell(0, 0).paragraphs[0].style.name, ParagraphStyle.TABLE_HEADER.value)
 
             # 2) Повторный перевод открытого документа в ВКР ДИК-2018
-            rep_vkr = doc.convert_to_preset(StandardPreset.VKR_DIK_2018, doc_code="99999.ДП26")
+            cfg_vkr_target = presets.vkr_dik_2018()
+            cfg_vkr_target.header_footer.doc_code.text = "99999.ДП26"
+            rep_vkr = doc.convert_to_preset(cfg_vkr_target)
             self.assertIsInstance(rep_vkr, ConversionReport)
             doc.save(vkr_path)
 
@@ -873,14 +872,15 @@ class TestMultilevelListsAndIndents(unittest.TestCase):
     def test_indent_modes_zero_and_staircase(self) -> None:
         # Вариант А (дефолт ZERO): ilvl=0 -> (0, 709), ilvl=1 -> (0, 992)
         doc_zero = create_document(StandardPreset.GOST_732_2017)
-        self.assertEqual(doc_zero.config.nested_list_indent_mode, NestedListIndentMode.ZERO)
+        digit_abs_id = doc_zero.config.numbering["list_digit"].abstract_id
+        self.assertEqual(doc_zero.config.basics.nested_list_mode, NestedListIndentMode.ZERO)
 
         with tempfile.TemporaryDirectory() as tmp:
             p_zero = Path(tmp) / "zero.docx"
             doc_zero.save(p_zero)
             with zipfile.ZipFile(p_zero, "r") as zf:
                 num_zero = etree.fromstring(zf.read("word/numbering.xml"))
-            abs_dig_zero = next(el for el in num_zero.findall(_qn("abstractNum")) if int(el.get(_qn("abstractNumId"))) == 5)
+            abs_dig_zero = next(el for el in num_zero.findall(_qn("abstractNum")) if int(el.get(_qn("abstractNumId"))) == digit_abs_id)
             lvl0_ind = abs_dig_zero.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='0']/{_qn('pPr')}/{_qn('ind')}")
             lvl1_ind = abs_dig_zero.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='1']/{_qn('pPr')}/{_qn('ind')}")
             self.assertEqual(int(lvl0_ind.get(_qn("left"))), 0)
@@ -890,14 +890,13 @@ class TestMultilevelListsAndIndents(unittest.TestCase):
 
             # Вариант Б (STAIRCASE): ilvl=0 -> (0, 709), ilvl=1 -> (709, 709)
             doc_stair = create_document(
-                StandardPreset.GOST_732_2017,
-                nested_list_indent_mode=NestedListIndentMode.STAIRCASE,
+                presets.gost_732_2017(Basics(nested_list_mode=NestedListIndentMode.STAIRCASE))
             )
             p_stair = Path(tmp) / "stair.docx"
             doc_stair.save(p_stair)
             with zipfile.ZipFile(p_stair, "r") as zf:
                 num_stair = etree.fromstring(zf.read("word/numbering.xml"))
-            abs_dig_stair = next(el for el in num_stair.findall(_qn("abstractNum")) if int(el.get(_qn("abstractNumId"))) == 5)
+            abs_dig_stair = next(el for el in num_stair.findall(_qn("abstractNum")) if int(el.get(_qn("abstractNumId"))) == digit_abs_id)
             lvl0_s_ind = abs_dig_stair.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='0']/{_qn('pPr')}/{_qn('ind')}")
             lvl1_s_ind = abs_dig_stair.find(f"./{_qn('lvl')}[@{_qn('ilvl')}='1']/{_qn('pPr')}/{_qn('ind')}")
             self.assertEqual(int(lvl0_s_ind.get(_qn("left"))), 0)
@@ -927,7 +926,7 @@ class TestMultilevelListsAndIndents(unittest.TestCase):
                 # При этом в стиле есть привязка numPr к базовому numId
                 self.assertIsNotNone(pPr.find(_qn("numPr")), f"w:numPr отсутствует в стиле {sid}")
 
-            # AbstractNumId = 6 отсутствует в numbering.xml
+            # abstractNumId = 6 отсутствует в numbering.xml (пропуск между list_digit=5 и bibliography=7)
             abs_ids = [int(el.get(_qn("abstractNumId"))) for el in num_xml.findall(_qn("abstractNum"))]
             self.assertNotIn(6, abs_ids)
 
@@ -944,10 +943,11 @@ class TestMultilevelListsAndIndents(unittest.TestCase):
                 num_xml = etree.fromstring(zf.read("word/numbering.xml"))
 
             base_num_ids: dict[str, int] = {}
+            numbering_cfg = doc.config.numbering
             expected_abs_ids = {
-                "GostListDash": int(AbstractNumId.LIST_DASH),
-                "GostListAlpha": int(AbstractNumId.LIST_ALPHA),
-                "GostListDigit": int(AbstractNumId.LIST_DIGIT),
+                "GostListDash": numbering_cfg["list_dash"].abstract_id,
+                "GostListAlpha": numbering_cfg["list_alpha"].abstract_id,
+                "GostListDigit": numbering_cfg["list_digit"].abstract_id,
             }
 
             for sid, expected_aid in expected_abs_ids.items():
@@ -984,7 +984,7 @@ class TestMultilevelListsAndIndents(unittest.TestCase):
                 self.assertEqual(int(ab_ref.get(_qn("val"))), expected_aid)
 
             # Ни в одном w:lvl списочных схем (LIST_DASH, LIST_ALPHA, LIST_DIGIT) внутри numbering.xml нет w:pStyle
-            for aid in (int(AbstractNumId.LIST_DASH), int(AbstractNumId.LIST_ALPHA), int(AbstractNumId.LIST_DIGIT)):
+            for aid in (numbering_cfg["list_dash"].abstract_id, numbering_cfg["list_alpha"].abstract_id, numbering_cfg["list_digit"].abstract_id):
                 abs_el = next(el for el in num_xml.findall(_qn("abstractNum")) if int(el.get(_qn("abstractNumId"))) == aid)
                 for lvl in abs_el.findall(_qn("lvl")):
                     self.assertIsNone(lvl.find(_qn("pStyle")), f"w:pStyle обнаружен в w:lvl списочной схемы {aid}")
@@ -1267,6 +1267,83 @@ class TestDikWhereExplication(unittest.TestCase):
         tabs = paras[0].find(f".//{_qn('tabs')}").findall(_qn("tab"))
         self.assertEqual(int(tabs[0].get(_qn("pos"))), p1)
         self.assertEqual(int(tabs[1].get(_qn("pos"))), p2)
+
+
+class TestListAutoPunctuation(unittest.TestCase):
+    """Пунктуация перечислений по трактовке п. 6.4.6 ГОСТ 7.32-2017."""
+
+    def setUp(self) -> None:
+        self.doc = create_document(StandardPreset.GOST_732_2017)
+
+    def _texts(self, items, **kwargs):
+        return [p.text for p in self.doc.add_dash_list(items, auto_punctuate=True, **kwargs)]
+
+    def test_simple_items_use_comma(self) -> None:
+        self.assertEqual(
+            self._texts(["удаленный заказ", "виртуальная справочная служба", "виртуальный читальный зал"]),
+            ["удаленный заказ,", "виртуальная справочная служба,", "виртуальный читальный зал."],
+        )
+
+    def test_any_inner_punctuation_switches_all_items_to_semicolon(self) -> None:
+        for marked in ("фиксация времени (sojourn time)", "контроль, учет", "TCP — протокол", "термин «очередь»"):
+            with self.subTest(marked=marked):
+                self.assertEqual(
+                    self._texts(["первый пункт", marked, "третий пункт"]),
+                    ["первый пункт;", f"{marked};", "третий пункт."],
+                )
+
+    def test_numbers_hyphens_and_trailing_marks_are_not_inner_punctuation(self) -> None:
+        self.assertEqual(
+            self._texts(["отступ 1,25 см", "ГОСТ 7.32-2017", "XML-шаблон;"]),
+            ["отступ 1,25 см,", "ГОСТ 7.32-2017,", "XML-шаблон."],
+        )
+
+    def test_auto_punctuate_is_on_by_default(self) -> None:
+        texts = [p.text for p in self.doc.add_digit_list(["первый", "второй"])]
+        self.assertEqual(texts, ["первый,", "второй."])
+
+    def test_explicit_separator_overrides_auto(self) -> None:
+        self.assertEqual(self._texts(["а", "б"], punct_separator=";"), ["а;", "б."])
+
+    def test_multilevel_list_uses_semicolons_colons_and_final_period(self) -> None:
+        paragraphs = self.doc.add_dash_list(
+            [
+                ListItem("в машиностроении", ["для очистки отливок", "для холодной штамповки"]),
+                ListItem("в ремонте техники", ["устранение наслоений", "очистка каналов"]),
+            ],
+            auto_punctuate=True,
+        )
+        self.assertEqual(
+            [p.text for p in paragraphs],
+            [
+                "в машиностроении:",
+                "для очистки отливок;",
+                "для холодной штамповки;",
+                "в ремонте техники:",
+                "устранение наслоений;",
+                "очистка каналов.",
+            ],
+        )
+        styles = [p.style.name for p in paragraphs]
+        self.assertEqual(styles[0], ParagraphStyle.LIST_DASH.value)
+        self.assertEqual(styles[1], ParagraphStyle.LIST_DIGIT.value)
+
+        def num(p):
+            np_ = p._p.find(f".//{_qn('numPr')}")
+            return np_.find(_qn("ilvl")).get(_qn("val")), np_.find(_qn("numId")).get(_qn("val"))
+
+        nums = [num(p) for p in paragraphs]
+        self.assertEqual([n[0] for n in nums], ["0", "1", "1", "0", "1", "1"])
+        # Родительский уровень — один numId, каждая вложенная группа перезапускается
+        self.assertEqual(nums[0][1], nums[3][1])
+        self.assertEqual(nums[1][1], nums[2][1])
+        self.assertNotEqual(nums[1][1], nums[4][1])
+
+    def test_nested_items_without_auto_punctuate_are_left_untouched(self) -> None:
+        paragraphs = self.doc.add_letter_list(
+            [ListItem("родитель", ["ребенок"], kind=ListKind.DASH)], auto_punctuate=False
+        )
+        self.assertEqual([p.text for p in paragraphs], ["родитель", "ребенок"])
 
 
 if __name__ == "__main__":

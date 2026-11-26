@@ -9,9 +9,10 @@ from typing import Any
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn
 
-from ..enums import ParagraphStyle, StandardPreset
+from ..config.elements import DikLayout, FormulaSpec
 from ..setup.xml_utils import M_NS, W_NS, order_ppr, set_tabs
 from ._context import unwrap_doc
+from ._util import JC_VALUES
 from .text import Span, TextContent, add_text
 
 
@@ -21,8 +22,17 @@ def _omml_wrap(inner_xml: str):
     )
 
 
-def omml_run(text: str, style_italic: bool = True, sz: int = 28, font_name: str = "Cambria Math") -> str:
-    """Создать математический фрагмент OMML (`sty="p"` для прямого начертания)."""
+def omml_run(text: str, style_italic: bool = True, sz: int | None = None, font_name: str | None = None) -> str:
+    """Создать математический фрагмент OMML (`sty="p"` для прямого начертания).
+
+    ``sz`` (в half-points) и ``font_name`` по умолчанию берутся из ``FormulaSpec`` (``omml_size_half_points``,
+    ``omml_font``); для конфига документа передавайте значения из ``cfg.elements.formula`` явно.
+    """
+    defaults = FormulaSpec()
+    if sz is None:
+        sz = defaults.omml_size_half_points
+    if font_name is None:
+        font_name = defaults.omml_font
     sty_xml = "" if style_italic else '<m:rPr><m:sty m:val="p"/></m:rPr>'
     return (
         f"<m:r>{sty_xml}"
@@ -76,26 +86,27 @@ def omml_eqarr(rows_xml: Sequence[str]) -> str:
     return f"<m:eqArr>{es}</m:eqArr>"
 
 
-def _char_visible_len(ch: str, is_sub_or_sup: bool = False) -> float:
+def _char_visible_len(ch: str, is_sub_or_sup: bool = False, layout: DikLayout | None = None) -> float:
     """Оценка ширины символа относительно средней ширины знака Times New Roman."""
-    if ch in "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜ":
+    lay = layout if layout is not None else DikLayout()
+    if ch in lay.script_chars:
         is_sub_or_sup = True
 
-    if ch in "ijltfr!,.:;'\"|":
-        base = 0.4
-    elif ch in "()[]{}/\\·-–—":
-        base = 0.6
-    elif ch in "MWmwЖШЩЮ":
-        base = 1.3
+    if ch in lay.narrow_chars:
+        base = lay.narrow_width
+    elif ch in lay.medium_chars:
+        base = lay.medium_width
+    elif ch in lay.wide_chars:
+        base = lay.wide_width
     elif ch.isupper():
-        base = 1.15
+        base = lay.upper_width
     else:
-        base = 1.0
+        base = lay.default_width
 
-    return base * 0.7 if is_sub_or_sup else base
+    return base * lay.script_factor if is_sub_or_sup else base
 
 
-def _extract_symbol_visible_len(symbol: Any) -> float:
+def _extract_symbol_visible_len(symbol: Any, layout: DikLayout | None = None) -> float:
     """
     Возвращает оценку «видимой длины» символа в условных символах.
     Поддерживает str, Span, (text, opts), OMML / XML-строки и последовательности.
@@ -103,38 +114,42 @@ def _extract_symbol_visible_len(symbol: Any) -> float:
     if isinstance(symbol, str):
         if "<" in symbol and ">" in symbol:
             symbol = re.sub(r"<[^>]+>", "", symbol)
-        return sum(_char_visible_len(ch) for ch in symbol)
+        return sum(_char_visible_len(ch, False, layout) for ch in symbol)
     if isinstance(symbol, Span):
         is_sub_or_sup = bool(symbol.sub or symbol.sup)
-        return sum(_char_visible_len(ch, is_sub_or_sup) for ch in symbol.text)
+        return sum(_char_visible_len(ch, is_sub_or_sup, layout) for ch in symbol.text)
     if hasattr(symbol, "itertext"):
         text = "".join(symbol.itertext())
-        return sum(_char_visible_len(ch) for ch in text)
+        return sum(_char_visible_len(ch, False, layout) for ch in text)
     if isinstance(symbol, (tuple, list)):
         if len(symbol) == 2 and isinstance(symbol[0], str) and isinstance(symbol[1], dict):
             is_sub_or_sup = bool(symbol[1].get("sub") or symbol[1].get("sup"))
-            return sum(_char_visible_len(ch, is_sub_or_sup) for ch in symbol[0])
-        return sum(_extract_symbol_visible_len(s) for s in symbol)
+            return sum(_char_visible_len(ch, is_sub_or_sup, layout) for ch in symbol[0])
+        return sum(_extract_symbol_visible_len(s, layout) for s in symbol)
     return float(len(str(symbol)))
 
 
-def _calc_dik_where_tabs_dxa(symbols: Sequence[Any], font_pt: float) -> tuple[int, int]:
+def _calc_dik_where_tabs_dxa(
+    symbols: Sequence[Any], font_pt: float, layout: DikLayout | None = None
+) -> tuple[int, int]:
     """
     Считает (pos_dash_end, pos_desc) в dxa для блока «где» по методичке Дика:
-    - tab 1 (right) = pos_dash_end: правый край связки «{sym}\u00A0—»
+    - tab 1 (right) = pos_dash_end: правый край связки «{sym} —»
     - tab 2 (left)  = pos_desc:     начало текста описания и висячий отступ переноса
+    Коэффициенты эвристики — ``DikLayout`` (``cfg.elements.formula.explication.dik``).
     """
     if not symbols:
         return 0, 0
 
-    char_w = font_pt * 20 * 0.58
-    gde_w = int(4.5 * char_w)                # «где » + минимальный зазор до 1-го символа
-    dash_w = int(font_pt * 20 * 1.35)        # «\u00A0—»
-    space_after_dash = int(font_pt * 20 * 0.45)
+    lay = layout if layout is not None else DikLayout()
+    char_w = font_pt * 20 * lay.char_width_factor
+    gde_w = int(lay.label_width_chars * char_w)            # «где » + минимальный зазор до 1-го символа
+    dash_w = int(font_pt * 20 * lay.dash_width_factor)     # « —»
+    space_after_dash = int(font_pt * 20 * lay.space_after_dash_factor)
 
-    first_len = _extract_symbol_visible_len(symbols[0])
+    first_len = _extract_symbol_visible_len(symbols[0], lay)
     max_other_len = max(
-        (_extract_symbol_visible_len(s) for s in symbols[1:]),
+        (_extract_symbol_visible_len(s, lay) for s in symbols[1:]),
         default=0.0,
     )
 
@@ -146,6 +161,16 @@ def _calc_dik_where_tabs_dxa(symbols: Sequence[Any], font_pt: float) -> tuple[in
     return pos_dash_end, pos_desc
 
 
+def _is_single_symbol(symbol: Any) -> bool:
+    """Символ — один фрагмент (Span или пара (текст, опции)), а не последовательность сегментов."""
+    return isinstance(symbol, Span) or (
+        isinstance(symbol, (tuple, list))
+        and len(symbol) == 2
+        and isinstance(symbol[0], str)
+        and isinstance(symbol[1], dict)
+    )
+
+
 def add_explication(
     doc,
     items: Sequence[tuple[TextContent, str]],
@@ -153,68 +178,57 @@ def add_explication(
     font_pt: float | None = None,
 ) -> list:
     """
-    Вставить блок расшифровки символов ('где ...') стилем ParagraphStyle.EXPLICATION
-    с автоматическим подставлением тире из StyleConfig и знаков ';' / '.' в конце.
+    Вставить блок расшифровки символов ('где ...') стилем ``formula.explication.style``
+    с автоматическим подставлением тире из конфига и знаков ';' / '.' в конце.
+
+    ``explication.mode == "tabs"``: табуляции и отступы заданы в стиле.
+    ``explication.mode == "dik_dynamic"`` (методичка Д.И. Дика, 2018): символы выравниваются вправо к тире
+    динамической правой табуляцией и висячим отступом, рассчитанными по ширине символов.
     """
     _raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
     items_list = list(items)
     if not items_list:
         return []
+    spec = cfg.elements.formula.explication
     dash = cfg.dash_char
+    dynamic = spec.mode == "dik_dynamic"
 
-    # Ветка ГОСТ 7.32-2017 (и любые другие стандарты, кроме ВКР Дика) — строго без изменений
-    if cfg.preset is not StandardPreset.VKR_DIK_2018:
-        created = []
-        for idx, (symbol, desc) in enumerate(items_list):
-            is_last = idx == len(items_list) - 1
-            prefix = "где\t" if idx == 0 else "\t"
-            suffix = "" if desc.endswith((".", ";")) else ("." if is_last else ";")
-            if isinstance(symbol, str):
-                content: TextContent = f"{prefix}{symbol}\t{dash}\t{desc}{suffix}"
-            elif isinstance(symbol, Span):
-                content = [prefix, symbol, f"\t{dash}\t{desc}{suffix}"]
-            else:
-                content = [prefix, *symbol, f"\t{dash}\t{desc}{suffix}"]
-            created.append(add_text(doc, content, style=ParagraphStyle.EXPLICATION))
-        return created
-
-    # Ветка ВКР по методичке Д.И. Дика (2018):
-    # выравнивание символов вправо к тире через динамическую правую табуляцию и висячий отступ
-    effective_font_pt = font_pt if font_pt is not None else cfg.size_body_pt
-    pos_dash_end, pos_desc = _calc_dik_where_tabs_dxa(
-        [it[0] for it in items_list],
-        effective_font_pt,
-    )
+    pos_dash_end = pos_desc = 0
+    if dynamic:
+        effective_font_pt = font_pt if font_pt is not None else cfg.basics.size_body_pt
+        pos_dash_end, pos_desc = _calc_dik_where_tabs_dxa(
+            [it[0] for it in items_list],
+            effective_font_pt,
+            spec.dik,
+        )
 
     created = []
     for idx, (symbol, desc) in enumerate(items_list):
         is_last = idx == len(items_list) - 1
-        prefix = "где\t" if idx == 0 else "\t"
-        suffix = "" if desc.endswith((".", ";")) else ("." if is_last else ";")
-        dash_group = f"\u00A0{dash}\t{desc}{suffix}"
+        prefix = spec.first_prefix.format(label=spec.label) if idx == 0 else spec.next_prefix
+        if desc.endswith(tuple(spec.punct_keep_endings)):
+            suffix = ""
+        else:
+            suffix = spec.punct_last if is_last else spec.punct_separator
+        tail = f"{spec.after_symbol.format(dash=dash)}{desc}{suffix}"
 
         if isinstance(symbol, str):
-            content: TextContent = f"{prefix}{symbol}{dash_group}"
-        elif isinstance(symbol, Span) or (
-            isinstance(symbol, (tuple, list))
-            and len(symbol) == 2
-            and isinstance(symbol[0], str)
-            and isinstance(symbol[1], dict)
-        ):
-            content = [prefix, symbol, dash_group]
+            content: TextContent = f"{prefix}{symbol}{tail}"
+        elif _is_single_symbol(symbol):
+            content = [prefix, symbol, tail]
         else:
-            content = [prefix, *symbol, dash_group]
+            content = [prefix, *symbol, tail]
 
-        p = add_text(
-            doc,
-            content,
-            style=ParagraphStyle.EXPLICATION,
-            keep_with_next=True if not is_last else None,
-        )
+        keep_next = True if (spec.keep_with_next_rows and not is_last) else None
+        p = add_text(doc, content, style=spec.style, keep_with_next=keep_next)
+        created.append(p)
+        if not dynamic:
+            continue
+
         pPr = p._p.get_or_add_pPr()
 
         # Динамические табуляторы: tab 1 (right) = pos_dash_end, tab 2 (left) = pos_desc
-        set_tabs(pPr, [("right", pos_dash_end), ("left", pos_desc)])
+        set_tabs(pPr, [(spec.dik.first_tab_kind, pos_dash_end), (spec.dik.second_tab_kind, pos_desc)])
 
         # Висячий отступ переноса: left == hanging == pos_desc
         ind = pPr.find(qn("w:ind"))
@@ -225,15 +239,14 @@ def add_explication(
         ind.set(qn("w:hanging"), str(pos_desc))
         pPr.append(ind)
 
-        # Выравнивание по ширине
+        # Выравнивание (по ширине)
         jc = pPr.find(qn("w:jc"))
         if jc is None:
             jc = OxmlElement("w:jc")
             pPr.append(jc)
-        jc.set(qn("w:val"), "both")
+        jc.set(qn("w:val"), JC_VALUES[spec.dik.align])
 
         order_ppr(pPr)
-        created.append(p)
 
     return created
 
@@ -245,22 +258,26 @@ def add_formula(
     punct: str = "",
     *,
     explication: Sequence[tuple[TextContent, str]] | None = None,
-    style: ParagraphStyle = ParagraphStyle.FORMULA,
+    style=None,
     font_pt: float | None = None,
 ):
     """
     Вставить центрированную формулу OMML с правым номером в скобках
     и опциональной автоматической экспликацией ('где ...').
+
+    ``style`` — ключ/Enum/имя стиля (None — ``cfg.elements.formula.style``); номер — по ``number_template``.
     """
+    _raw_doc, cfg, _nh, _fn = unwrap_doc(doc)
+    spec = cfg.elements.formula
     if explication and punct == "":
-        punct = ","
-    p = add_text(doc, "", style=style)
+        punct = spec.auto_punct
+    p = add_text(doc, "", style=style if style is not None else spec.style)
     p.add_run("\t")
     p._p.append(_omml_wrap(omath_inner_xml))
     if punct:
         p.add_run(punct)
     if number_str:
-        p.add_run(f"\t({number_str})")
+        p.add_run("\t" + spec.number_template.format(num=number_str))
     if explication:
         add_explication(doc, explication, font_pt=font_pt)
     return p
@@ -271,7 +288,7 @@ def add_formula_paragraph(
     omath_inner_xml: str,
     number_str: str | None = None,
     punct: str = "",
-    style_name=ParagraphStyle.FORMULA,
+    style_name=None,
     *,
     font_pt: float | None = None,
 ):

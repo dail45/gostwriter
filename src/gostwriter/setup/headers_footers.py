@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Pt
 
-from ..config import StyleConfig
-from ..enums import PageNumberPosition, ParagraphStyle
+from ..config import DocConfig
 from .styles import resolve_paragraph_style
 
 
@@ -15,8 +15,8 @@ def add_field(
     paragraph,
     field_text: str,
     *,
-    font_name: str = "Times New Roman",
-    font_size_pt: float = 14.0,
+    font_name: str,
+    font_size_pt: float,
     placeholder: str = "1",
 ) -> None:
     """Вставить вычисляемое поле Word (PAGE, TOC и др.)."""
@@ -51,15 +51,23 @@ def _clear_header_footer(hf) -> None:
         hf.paragraphs[0].text = ""
 
 
+_ALIGNMENT = {
+    "left": WD_ALIGN_PARAGRAPH.LEFT,
+    "center": WD_ALIGN_PARAGRAPH.CENTER,
+    "right": WD_ALIGN_PARAGRAPH.RIGHT,
+}
+
+
 def setup_headers_footers(
     doc,
-    config: StyleConfig | None = None,
+    cfg: DocConfig,
     *,
     all_sections: bool = True,
 ) -> None:
-    """Настроить верхний/нижний колонтитул и нумерацию страниц согласно StyleConfig."""
-    cfg = config or StyleConfig()
-    header_style = resolve_paragraph_style(doc, ParagraphStyle.HEADER)
+    """Настроить верхний/нижний колонтитул и нумерацию страниц согласно ``cfg.header_footer``."""
+    spec = cfg.header_footer
+    number = spec.page_number
+    number_style = resolve_paragraph_style(doc, number.style, cfg)
 
     sec0 = doc.sections[0]
     _clear_header_footer(sec0.first_page_header)
@@ -67,21 +75,20 @@ def setup_headers_footers(
     _clear_header_footer(sec0.header)
     _clear_header_footer(sec0.footer)
 
-    if cfg.page_number_pos is PageNumberPosition.BOTTOM_CENTER:
-        p = sec0.footer.paragraphs[0]
-        p.style = header_style
-        p.text = ""
-        add_field(p, "PAGE", font_name=cfg.font_body, font_size_pt=cfg.size_header_pt)
-    else:
-        p1 = sec0.header.paragraphs[0]
-        p1.style = header_style
-        p1.text = ""
-        add_field(p1, "PAGE", font_name=cfg.font_body, font_size_pt=cfg.size_header_pt)
-        if cfg.page_number_pos is PageNumberPosition.TOP_WITH_CODE and cfg.doc_code:
-            p2 = sec0.header.add_paragraph(style=header_style)
-            run = p2.add_run(cfg.doc_code)
-            run.font.name = cfg.font_body
-            run.font.size = Pt(cfg.size_header_pt)
+    area = sec0.footer if number.where == "bottom" else sec0.header
+    p1 = area.paragraphs[0]
+    p1.style = number_style
+    p1.text = ""
+    if number.align is not None:
+        p1.alignment = _ALIGNMENT[number.align]
+    add_field(p1, number.field_code, font_name=number.font, font_size_pt=number.size_pt)
+
+    code = spec.doc_code
+    if number.where == "top" and code is not None and code.text:
+        p2 = area.add_paragraph(style=resolve_paragraph_style(doc, code.style, cfg))
+        run = p2.add_run(code.text)
+        run.font.name = code.font
+        run.font.size = Pt(code.size_pt)
 
     if all_sections:
         for sec in list(doc.sections)[1:]:

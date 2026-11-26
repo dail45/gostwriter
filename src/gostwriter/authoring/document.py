@@ -7,7 +7,7 @@ from typing import Any, Callable, Sequence
 
 import docx
 
-from ..config import StyleConfig, load_config
+from ..config import DocConfig, get_preset, load_config
 from ..enums import (
     AppendixStatus,
     BuiltinParagraphStyle,
@@ -43,9 +43,12 @@ from .editor import (
     remove_block,
     replace_text,
 )
+from ._context import remember_config
+from ._util import UNSET
 from .footnotes import FootnoteManager
 from .formulas import add_explication, add_formula
 from .lists import (
+    ListItemLike,
     add_bibliography,
     add_dash_list,
     add_digit_list,
@@ -57,6 +60,31 @@ from .tables import add_table
 from .text import TextContent, add_heading, add_point, add_text
 
 
+# Пресет по умолчанию везде один: ГОСТ 7.32-2017 (README и skills/*/SKILL.md: «по умолчанию всегда GOST_732_2017»).
+DEFAULT_PRESET = StandardPreset.GOST_732_2017
+
+
+def _resolve_config(
+    config: DocConfig | StandardPreset | str | Path | None,
+    default_preset: StandardPreset | str = DEFAULT_PRESET,
+) -> DocConfig:
+    """Привести аргумент ``config`` к ``DocConfig``: готовый конфиг как есть; ``Path`` или строка на ``.toml`` —
+    файл TOML v2 (``load_config``); другая строка / StandardPreset — сборка пресета по имени; None — пресет
+    ``default_preset`` (по умолчанию ГОСТ 7.32-2017)."""
+    if config is None:
+        return get_preset(default_preset)
+    if isinstance(config, DocConfig):
+        return config
+    if isinstance(config, Path) or (isinstance(config, str) and config.strip().lower().endswith(".toml")):
+        return load_config(config)
+    if isinstance(config, (StandardPreset, str)):
+        return get_preset(config)
+    raise TypeError(
+        "config должен быть DocConfig, StandardPreset, именем пресета, путём к .toml или None, "
+        f"получено: {type(config).__name__}"
+    )
+
+
 class GostDocument:
     """
     Удобная обёртка над python-docx для создания, неразрушающего открытия,
@@ -65,7 +93,7 @@ class GostDocument:
 
     def __init__(
         self,
-        config: StyleConfig | None = None,
+        config: DocConfig | StandardPreset | str | Path | None = None,
         raw_doc: docx.Document | None = None,
         *,
         preserve_existing: bool = False,
@@ -73,7 +101,7 @@ class GostDocument:
         apply_page_setup: bool = True,
         apply_headers_footers: bool = True,
     ) -> None:
-        self.config: StyleConfig = config or StyleConfig()
+        self.config: DocConfig = _resolve_config(config)
         self.raw_doc: docx.Document = raw_doc if raw_doc is not None else docx.Document()
         ctx = setup_document(
             self.raw_doc,
@@ -83,12 +111,12 @@ class GostDocument:
             apply_page_setup=apply_page_setup,
             apply_headers_footers=apply_headers_footers,
         )
+        remember_config(self.raw_doc, self.config)
         self.numbering = ctx.numbering
         self.footnotes = FootnoteManager(
             self.raw_doc,
-            closing_paren=self.config.footnote_closing_paren,
-            font_name=self.config.font_body,
-            size_pt=self.config.size_footnote_pt,
+            self.config.elements.footnote,
+            styles=self.config.styles,
         )
         self.raw_doc._gostwriter_footnotes = self.footnotes
 
@@ -97,10 +125,10 @@ class GostDocument:
     def add_text(
         self,
         content: TextContent = "",
-        style: ParagraphStyle | BuiltinParagraphStyle | str = ParagraphStyle.NORMAL,
+        style: ParagraphStyle | BuiltinParagraphStyle | str | None = None,
         **kwargs: Any,
     ):
-        """Вставить абзац с заданным стилем из ParagraphStyle."""
+        """Вставить абзац с заданным стилем (ключ / Enum / имя; None — ``cfg.elements.body_style``)."""
         return add_text(self, content, style=style, **kwargs)
 
     def add_heading(self, title: str, level: int = 1, *, numbered: bool = True, in_toc: bool = True):
@@ -113,12 +141,14 @@ class GostDocument:
 
     def add_list(
         self,
-        items: Sequence[TextContent],
+        items: Sequence[ListItemLike],
         kind: ListKind = ListKind.DASH,
         *,
         level: int = 0,
-        auto_punctuate: bool = False,
-        strict_gost_letters: bool = True,
+        auto_punctuate: bool | None = None,
+        punct_separator: str | None = None,
+        punct_end: str | None = None,
+        strict_gost_letters: bool | None = None,
     ) -> list:
         """Вставить перечисление любого типа ListKind (внутри вызывает add_text)."""
         return add_list(
@@ -127,26 +157,32 @@ class GostDocument:
             kind=kind,
             level=level,
             auto_punctuate=auto_punctuate,
+            punct_separator=punct_separator,
+            punct_end=punct_end,
             strict_gost_letters=strict_gost_letters,
         )
 
     def add_dash_list(
         self,
-        items: Sequence[TextContent],
+        items: Sequence[ListItemLike],
         *,
         level: int = 0,
-        auto_punctuate: bool = False,
+        auto_punctuate: bool | None = None,
+        punct_separator: str | None = None,
     ) -> list:
         """Вставить маркированное перечисление с тире."""
-        return add_dash_list(self, items, level=level, auto_punctuate=auto_punctuate)
+        return add_dash_list(
+            self, items, level=level, auto_punctuate=auto_punctuate, punct_separator=punct_separator
+        )
 
     def add_letter_list(
         self,
-        items: Sequence[TextContent],
+        items: Sequence[ListItemLike],
         *,
         level: int = 0,
-        auto_punctuate: bool = False,
-        strict_gost_letters: bool = True,
+        auto_punctuate: bool | None = None,
+        strict_gost_letters: bool | None = None,
+        punct_separator: str | None = None,
     ) -> list:
         """Вставить буквенное перечисление а), б), в)..."""
         return add_letter_list(
@@ -155,25 +191,29 @@ class GostDocument:
             level=level,
             auto_punctuate=auto_punctuate,
             strict_gost_letters=strict_gost_letters,
+            punct_separator=punct_separator,
         )
 
     def add_digit_list(
         self,
-        items: Sequence[TextContent],
+        items: Sequence[ListItemLike],
         *,
         level: int = 0,
-        auto_punctuate: bool = False,
+        auto_punctuate: bool | None = None,
+        punct_separator: str | None = None,
     ) -> list:
         """Вставить цифровое перечисление 1), 2), 3)... (уровень level=0, 1, 2...)."""
-        return add_digit_list(self, items, level=level, auto_punctuate=auto_punctuate)
+        return add_digit_list(
+            self, items, level=level, auto_punctuate=auto_punctuate, punct_separator=punct_separator
+        )
 
     def add_bibliography(self, items: Sequence[TextContent], *, level: int = 0) -> list:
         """Вставить список использованных источников (1., 2., 3.)."""
         return add_bibliography(self, items, level=level)
 
-    def add_toc(self, levels: str = "1-4", *, heading: str | None = "СОДЕРЖАНИЕ"):
-        """Вставить автособираемое оглавление Word (TOC)."""
-        return add_toc(self, levels=levels, heading=heading)
+    def add_toc(self, levels: str | None = None, *, heading: str | None = UNSET, placeholder: str | None = None):  # type: ignore[assignment]
+        """Вставить автособираемое оглавление Word (TOC); умолчания — ``cfg.elements.toc``."""
+        return add_toc(self, levels=levels, heading=heading, placeholder=placeholder)
 
     def add_note(self, content: TextContent | Sequence[TextContent]):
         """Вставить одиночное или множественное Примечание."""
@@ -256,11 +296,11 @@ class GostDocument:
         """Контекстный менеджер вставки в конец указанного раздела."""
         return insert_at_section_end(self, heading_query, level=level)
 
-    def insert_text_before(self, anchor, content: TextContent, *, style: ParagraphStyle | str = ParagraphStyle.NORMAL, **kwargs: Any):
+    def insert_text_before(self, anchor, content: TextContent, *, style: ParagraphStyle | str | None = None, **kwargs: Any):
         """Вставить один абзац со стилем перед якорем."""
         return insert_text_before(self, anchor, content, style=style, **kwargs)
 
-    def insert_text_after(self, anchor, content: TextContent, *, style: ParagraphStyle | str = ParagraphStyle.NORMAL, **kwargs: Any):
+    def insert_text_after(self, anchor, content: TextContent, *, style: ParagraphStyle | str | None = None, **kwargs: Any):
         """Вставить один абзац со стилем после якоря."""
         return insert_text_after(self, anchor, content, style=style, **kwargs)
 
@@ -286,11 +326,11 @@ class GostDocument:
 
     def convert_to_preset(
         self,
-        preset: StandardPreset | str = StandardPreset.GOST_732_2017,
+        config: DocConfig | StandardPreset | str | Path = StandardPreset.GOST_732_2017,
         **kwargs: Any,
     ) -> ConversionReport:
-        """Перевести текущий документ в пресет GOST_732_2017 или VKR_DIK_2018 без потери контента."""
-        return convert_to_preset(self, preset=preset, **kwargs)
+        """Перевести текущий документ в заданную конфигурацию (DocConfig, имя, StandardPreset или путь к .toml) без потери контента."""
+        return convert_to_preset(self, config, **kwargs)
 
     # --- Финализация и сохранение ---
 
@@ -318,55 +358,38 @@ class GostDocument:
         return self.save_docx(out)
 
 
-def create_document(
-    preset: StandardPreset | str | None = None,
-    *,
-    config: StyleConfig | None = None,
-    toml_path: str | Path | None = None,
-    **overrides: Any,
-) -> GostDocument:
+def create_document(config: DocConfig | StandardPreset | str | Path | None = None) -> GostDocument:
     """
-    Создать новый настроенный документ Word (GostDocument) на базе StyleConfig,
-    пресета стандарта (StandardPreset.GOST_732_2017 / VKR_DIK_2018) или config.toml.
+    Создать новый настроенный документ Word (GostDocument) по ``DocConfig``, имени пресета,
+    ``StandardPreset`` (GOST_732_2017 / VKR_DIK_2018) или файлу TOML v2 (``Path`` / строка на ``.toml``).
+    Без аргумента — пресет ГОСТ 7.32-2017.
     """
-    if config is not None:
-        cfg = config.with_overrides(**overrides) if overrides else config
-    else:
-        cfg = load_config(preset=preset, toml_path=toml_path, **overrides)
-    return GostDocument(config=cfg)
+    return GostDocument(config=_resolve_config(config))
 
 
 def open_document(
     path: str | Path,
+    config: DocConfig | StandardPreset | str | Path | None = None,
     *,
-    preset: StandardPreset | str | None = None,
-    config: StyleConfig | None = None,
-    toml_path: str | Path | None = None,
     apply_preset: bool = False,
     convert_builtin_styles: bool = True,
     clear_direct_formatting: bool = True,
     restyle_tables: bool = False,
     update_headers: bool = True,
-    **overrides: Any,
 ) -> GostDocument:
     """
     Безопасно открыть существующий документ (.docx или .dotx) для редактирования.
 
     По умолчанию (apply_preset=False) сохраняет все существующие стили, поля страницы,
     колонтитулы, списки и сноски исходного документа, лишь добавляя недостающие
-    ГОСТ-стили для вставки новых элементов.
+    стили для вставки новых элементов (``config`` — DocConfig, имя пресета, путь к .toml или None = ГОСТ 7.32-2017).
 
-    При apply_preset=True переводит весь открытый документ в указанный пресет
-    (по умолчанию StandardPreset.GOST_732_2017) без уничтожения содержимого.
+    При apply_preset=True переводит весь открытый документ в указанную конфигурацию без уничтожения содержимого.
     """
     from ..exporters.dotx_writer import open_raw_package
 
     raw_doc = open_raw_package(path)
-    chosen_preset = preset if preset is not None else StandardPreset.GOST_732_2017
-    if config is not None:
-        cfg = config.with_overrides(**overrides) if overrides else config
-    else:
-        cfg = load_config(preset=chosen_preset, toml_path=toml_path, **overrides)
+    cfg = _resolve_config(config)
 
     gdoc = GostDocument(
         config=cfg,
@@ -379,8 +402,7 @@ def open_document(
 
     if apply_preset:
         gdoc.convert_to_preset(
-            chosen_preset,
-            config=cfg,
+            cfg,
             convert_builtin_styles=convert_builtin_styles,
             clear_direct_formatting=clear_direct_formatting,
             restyle_tables=restyle_tables,

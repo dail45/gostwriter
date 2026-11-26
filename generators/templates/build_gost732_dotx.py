@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from gostwriter import StandardPreset, build_dotx_template, verify_dotx_with_word
+from gostwriter import build_dotx_template, verify_dotx_with_word
+from gostwriter.config import Basics, presets
 
-from ..paths import DEFAULT_GOST732_DOTX, DEFAULT_TOML_CONFIG
+from .._config import CONFIG_HELP, apply_overrides, config_from_file
+from ..paths import DEFAULT_GOST732_DOTX
 
 
 def generate_gost732_dotx(
@@ -15,26 +17,25 @@ def generate_gost732_dotx(
     *,
     dash: str | None = None,
     amendment_right_10mm: bool = False,
-    toml_path: str | Path | None = DEFAULT_TOML_CONFIG,
+    config: str | Path | None = None,
 ) -> Path:
-    """Создать пустой .dotx шаблон ГОСТ 7.32-2017 (поля 20/20/30/15, нижний колонтитул, 37 стилей)."""
-    overrides = {}
-    if dash is not None:
-        overrides["dash"] = dash
-    if amendment_right_10mm:
-        overrides["margin_right_mm"] = 10.0
-    cfg_file = Path(toml_path) if toml_path and Path(toml_path).is_file() else None
-    return build_dotx_template(
-        out_path,
-        preset=StandardPreset.GOST_732_2017,
-        toml_path=cfg_file,
-        **overrides,
-    )
+    """Создать пустой .dotx шаблон ГОСТ 7.32-2017 (поля 20/20/30/15, нижний колонтитул, 37 стилей).
+
+    ``config`` — путь к TOML v2: используется вместо встроенного пресета, ``dash`` / ``amendment_right_10mm``
+    накладываются поверх него.
+    """
+    if config is not None:
+        cfg = apply_overrides(config_from_file(config), dash=dash, amendment_right_10mm=amendment_right_10mm)
+    else:
+        basics = Basics() if dash is None else Basics(dash=dash)
+        cfg = presets.gost_732_2017(basics, amendment_right_10mm=amendment_right_10mm)
+    return build_dotx_template(out_path, config=cfg)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Генерация чистого шаблона Шаблон_ГОСТ_7.32-2017.dotx.")
     parser.add_argument("-o", "--out", default=str(DEFAULT_GOST732_DOTX), help="Путь к .dotx файлу.")
+    parser.add_argument("--config", default=None, metavar="PATH", help=CONFIG_HELP)
     parser.add_argument("--dash", choices=["em", "en"], default=None, help="Вариант тире (em или en).")
     parser.add_argument(
         "--amendment-10mm",
@@ -48,6 +49,7 @@ def main(argv: list[str] | None = None) -> None:
         args.out,
         dash=args.dash,
         amendment_right_10mm=args.amendment_10mm,
+        config=args.config,
     )
     print(f"Generated GOST 7.32-2017 template: {out}")
     if args.verify_word:
