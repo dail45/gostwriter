@@ -190,6 +190,68 @@ doc.save("from_template.docx")
 
 ---
 
+## Разметка GWML
+
+Вместо длинных цепочек вызовов `doc.add_*()` текст документа можно писать многострочной разметкой **GWML** прямо в `doc.write(...)` или в отдельных файлах `.gw`. Подробная спецификация формата — [docs/design/markup_v1_plan.md](docs/design/markup_v1_plan.md), справочник тегов — [api_reference.md](skills/gostwriter-authoring/references/api_reference.md) (раздел *Markup (GWML)*).
+
+```python
+import matplotlib.pyplot as plt
+from gostwriter import create_document, presets
+
+cfg = presets.gost_732_2017()
+cfg.styles.derive(
+    "normal", "small_text",
+    name="Текст мелкий", style_id="GostSmallText", base="normal",
+    run={"size_pt": 12}, para={"line_spacing": 1.0, "first_line_cm": 0.0, "space_before_pt": 2.0},
+)
+
+fig, ax = plt.subplots(figsize=(5.0, 2.2), dpi=200)
+ax.bar(["Пн", "Вт", "Ср", "Чт", "Пт"], [12, 18, 15, 22, 19], color="#4a6fa5")
+ax.set_ylabel("Заявок, шт.")
+
+doc = create_document(cfg)
+doc.write("""
+    # Результаты пилотного запуска
+
+    В течение рабочей недели служба поддержки обрабатывала заявки по новой схеме.
+    Основные изменения процесса:
+
+    - заявки распределяются автоматически по загрузке операторов
+    - срочные обращения выделяются в отдельную очередь
+    - ответ клиенту фиксируется в карточке заявки
+
+    Сводные показатели приведены в таблице <ref tab:kpi/>.
+
+    <table id=tab:kpi title="Показатели обработки заявок" widths="65 25 25 25 25" align="l c c c c" spacer=no>
+    Показатель                         | Неделя 1 | <     | Неделя 2 | <
+    ^                                  | до       | после | до       | после
+    ===
+    Среднее время ответа, мин          | 42       | 19    | 40       | 17
+    Доля заявок, закрытых за сутки, %  | 71       | 88    | 73       | 93
+    </table>
+    <p style=small_text>Источник: журнал заявок службы поддержки.</p>
+
+    Распределение заявок по дням недели показано на рисунке <ref fig:days/>.
+
+    <figure id=fig:days src=@chart width=120>Количество заявок по дням недели</figure>
+""", chart=fig)
+doc.save("mini_example.docx")
+```
+
+Файлы `.gw` с шапкой конфигурации `+++ … +++` (TOML v2) и разбивкой на главы через `<include>` собираются из Python и через CLI:
+
+```python
+from gostwriter import render
+render("examples/report.gw", "report.docx")
+```
+
+```bash
+gostwriter check examples/report.gw
+gostwriter build examples/report.gw -o report.docx [--pdf]
+```
+
+---
+
 ## Конфигурация
 
 Внешний вид документа описывает один объект — **`DocConfig`** (`StyleConfig` — его совместимый псевдоним). Всё, что отличает ГОСТ от ВКР (и от вашего вуза), живёт в данных конфига, а не в коде вёрстки: `setup/` пишет `styles.xml`, `numbering.xml`, `sectPr`, `settings.xml` строго по конфигу, а `add_table` / `add_list` / `add_formula` … читают только `cfg.elements.*` и стили по ключу.
@@ -461,8 +523,10 @@ gost-writer/
 │   │   └── __main__.py             # CLI: gostwriter-config dump | validate
 │   ├── setup/                      # Поля, settings.xml, стили, нумерация, колонтитулы
 │   ├── authoring/                  # GostDocument, editor, add_text, add_list, add_table, add_formula, nir_elements
+│   ├── markup/                     # GWML: парсер, автонумерация, рендер, фронтматтер .gw, CLI gostwriter
 │   └── exporters/                  # Сохранение .docx/.dotx и автоматизация MS Word COM
 ├── generators/                     # Генераторы руководств ВКР, ГОСТ 7.32-2017 и .dotx шаблонов
+├── examples/                       # Примеры .gw-разметки с фронтматтером и <include>
 ├── skills/                         # Навыки и примеры скриптов для AI-агентов
 ├── docs/
 │   ├── sources/                    # Исходный ГОСТ 7.32-2017 (PDF) и учебное пособие Д. И. Дика

@@ -291,3 +291,60 @@ add_nir_combined_terms_and_abbreviations(doc, terms, abbreviations, *, heading=N
 validate_appendix_code(code, *, allow_latin=True, allow_digits=True) -> str
 gost_appendix_code(index, *, latin=False) -> str
 ```
+
+## Markup (GWML)
+
+Declarative multiline markup over the authoring API (see `docs/design/markup_v1_plan.md`). Accepts Python objects via `@name` kwargs (or Python 3.14+ t-strings) and supports standalone `.gw` files with optional `+++ … +++` TOML v2 frontmatter.
+
+### Entry Points, Config, and CLI
+
+```python
+doc.write(markup: str | Template, /, *, base_dir=None, **objects) -> None
+render(src: str | Path, out: str | Path, *, config=None, **objects) -> Path   # also from gostwriter
+gostwriter.markup.parse(markup: str, *, source="<markup>", base_dir=None) -> list[Node]
+gostwriter.markup.check(src: str | Path, *, config=None) -> tuple[DocConfig, list[Node], MarkupState]
+MarkupError(message, *, line=None, col=None, source="<markup>")              # also from gostwriter
+```
+
+- `cfg.elements.markup` (`MarkupSpec`): `numbering = "continuous" | "by_section"`, `number_sep = "."`, `typographic_dash = True`.
+- Numbering state (`doc._markup_state`) persists across consecutive `doc.write()` calls; if mixing `doc.write()` with manual `doc.add_table(caption_num=...)`, pass explicit `n=` in markup.
+- CLI (`gostwriter`):
+  - `gostwriter build report.gw [-o report.docx] [--pdf]`
+  - `gostwriter check report.gw` (parses, checks numbering/refs, table widths, heading levels without saving)
+
+### Block Tags
+
+| Markup | Maps to | Key Attributes |
+| --- | --- | --- |
+| `# Title` .. `######### Title` | `add_heading` | `{unnumbered}`, `{no-toc}` (implies `numbered=False`) |
+| `<p>…</p>` | `add_text` | `style=`, `align=left\|center\|right\|justify` |
+| `<point>…</point>` | `add_point` | — |
+| `- item`, `а) item`, `1) item` | `add_list` | 2+ space indent for nested levels (mixed kinds allowed) |
+| `<sources>…</sources>` | `add_bibliography` | `- …` lines |
+| `<table>…</table>` | `add_table` (+ body merges) | `id`, `n` (`none`), `title`, `widths` (req., one `*`), `align` (`l c r j`), `continuation`, `unit`, `no-bottom-border`, `no-inner-h`, `split-after`, `repeat`, `spacer`, `rows=@obj`, child `<notes>` |
+| `<figure>…</figure>` | `add_figure` | `id`, `n` (`none`), `src` (path or `@obj` Path/Figure/callable), `width`, children `<legend>`, `<note>` |
+| `<formula/>` + `<where>` | `add_formula` (+ `add_explication`) | `id`, `n` (`none`), `omml=@expr` (req.), `punct` |
+| `<note>…</note>`, `<example>…</example>` | `add_note`, `add_example` | single paragraph or `- …` list |
+| `<code>…</code>` | `add_code_block` | `caption` (verbatim body, preserves tabs/blank lines) |
+| `<appendix>…</appendix>` | `add_appendix_heading` | `id`, `code`, `status` (req.: `обязательное`/`рекомендуемое`/`справочное`) |
+| `<toc/>` | `add_toc` | `levels=1-3`, `heading` (`none` = no heading), `placeholder` |
+| `<pagebreak/>` | `raw_doc.add_page_break` | — |
+| `<callout>…</callout>` | `add_callout_box` | `title` (req.), `width`; body: paragraphs with inline markup |
+| `<call fn=@fn/>` | `fn(doc)` | `fn=@callable` (req.) |
+| `<include path/>` / `<include src="…"/>` | recursive file splice | relative to including file; frontmatter in included file is forbidden |
+| `<title-page data=@tp/>` | `add_nir_title_page` | `data=@NirTitlePageData` (req.) |
+| `<executors/>`, `<abstract/>`, `<terms/>`, `<abbreviations/>` | `add_executors_list` / `add_nir_*` | `data=@obj` (req.), `heading`, `in-toc` |
+
+### Inline Syntax
+
+| Markup | Result | Contexts |
+| --- | --- | --- |
+| `**bold**`, `*italic*` | `Span(bold=True)` / `Span(italic=True)` | `full`, `rich` |
+| `` `code` ``, `<term>…</term>`, `<sp>…</sp>` | `inline_code`, `term_bold`, `letter_spaced` | `full`, `rich` |
+| `<sup>…</sup>`, `<sub>…</sub>` | `Span(sup=True)` / `Span(sub=True)` | `full`, `rich` |
+| `<span style=… size=… font=… bold italic underline caps>` | `Span(...)` | `full`, `rich` |
+| `<fn>…</fn>` | `doc.add_footnote` at mark position (flat text + `<ref/>` + `--`) | `full` only (paragraphs, `<p>`, `<point>`) |
+| `<ref id/>` | resolved number (`1`, `2.3`, `А`, `А.1`), forward or backward | `full`, `rich`, `plain` |
+| ` -- `, `1--5` | `cfg.dash_char`, `cfg.range_dash_char` (when `typographic_dash=True`) | `full`, `rich`, `plain` |
+| `\\ \* \` \< \> \| \^ \- \@ \{ \}` | literal escape | `full`, `rich`, `plain` |
+

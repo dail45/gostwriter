@@ -1,0 +1,32 @@
++++
+extends = "gost_732_2017"
+
+[styles.small_text]
+name = "Текст мелкий"
+style_id = "GostSmallText"
+base = "normal"
+run = { size_pt = 12 }
+para = { line_spacing = 1.0, first_line_cm = 0.0, space_before_pt = 2.0 }
+
+[elements.markup]
+numbering = "continuous"
++++
+
+<toc/>
+
+# ВВЕДЕНИЕ {unnumbered}
+
+Отчёт собран декларативно из файла `.gw` с конфигурацией TOML v2 и подключением главы через `<include>`.
+Подробные показатели приведены в таблице <ref tab:kpi/> и на рисунке <ref fig:days/>.
+
+<include src="chapters/01_analysis.gw"/>
+
+# ЗАКЛЮЧЕНИЕ {unnumbered}
+
+Поставленные задачи выполнены в полном объёме.
+
+# СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ {unnumbered}
+
+<sources>
+- ГОСТ 7.32-2017. Отчет о научно-исследовательской работе. Структура и правила оформления. -- М. : Стандартинформ, 2017. -- 28 с.
+</sources>

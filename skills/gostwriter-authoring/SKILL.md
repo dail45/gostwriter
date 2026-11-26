@@ -7,6 +7,8 @@ description: Create properly formatted Word (.docx) documents in Python using th
 
 Write clean Python scripts using GostWriter (`gostwriter`) to build structured `.docx` documents programmatically without manually fighting OOXML, style IDs, margins, or numbering.
 
+> **Tip (GWML markup):** For document body text (headings, lists, merged tables, figures, formulas, cross-references), it is usually cleaner to write multiline GWML markup via `doc.write("""...""", chart=fig)` or standalone `.gw` files (`gostwriter.render("report.gw", "out.docx")` / `gostwriter build report.gw`) instead of long chains of `doc.add_*()` calls. See the **Markup (GWML)** section in [references/api_reference.md](references/api_reference.md).
+
 ## Default Standard Selection (CRITICAL)
 
 - **Always default to GOST 7.32-2017** (`StandardPreset.GOST_732_2017`) unless the user explicitly mentions **ВКР**, **диплом**, **методика Дика / Д.И. Дик**, or **VKR**.
