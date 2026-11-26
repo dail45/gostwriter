@@ -45,9 +45,13 @@ vkr_tpl = build_dotx_template("Шаблон_ВКР.dotx", vkr)
 from gostwriter import open_document, StandardPreset
 
 doc = open_document("Шаблон_ГОСТ.dotx", StandardPreset.GOST_732_2017)   # second argument = config (None -> GOST)
-doc.add_toc()
-doc.add_heading("ВВЕДЕНИЕ", level=1, numbered=False)
-doc.add_text("Текст отчета, созданного поверх корпоративного шаблона DOTX.")
+doc.write("""
+    <toc/>
+
+    # ВВЕДЕНИЕ {unnumbered}
+
+    Текст отчета, созданного поверх корпоративного шаблона DOTX.
+""")
 doc.save("report_from_template.docx")
 ```
 
