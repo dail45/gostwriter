@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any, Callable
 
@@ -16,13 +15,16 @@ from ..authoring.text import Span, TextContent
 from .ast import (
     UNSET,
     Code,
+    Cell,
     Dash,
     Example,
+    Figure,
     Footnote,
     Heading,
     Inline,
     ListBlock,
     ListNode,
+    Merge,
     Node,
     Note,
     PageBreak,
@@ -30,10 +32,13 @@ from .ast import (
     Point,
     Ref,
     Styled,
+    Table,
     Text,
     Toc,
 )
 from .errors import MarkupError
+from .objects import ObjectResolver
+from .tables import resolve_widths
 
 _PROP_FIELDS = ("bold", "italic", "underline", "size_pt", "font_name")
 
@@ -113,12 +118,19 @@ class _Content:
         return "".join(text for text, _props in self.segments(inlines, line))
 
 
+def _as_single_note(content: TextContent) -> TextContent:
+    """Библиотека отличает одиночное содержимое Примечания от списка пунктов по первому элементу (Span/tuple):
+    список, начинающийся с обычной строки, сошёл бы за пункты — оборачиваем её в Span без свойств."""
+    if isinstance(content, list) and isinstance(content[0], str):
+        return [Span(content[0]), *content[1:]]
+    return content
+
+
 class _Renderer:
-    def __init__(self, doc: Any, base_dir: Path, objects: dict[str, Any]) -> None:
+    def __init__(self, doc: Any, resolver: ObjectResolver) -> None:
         self.doc = doc
         self.cfg = doc.config
-        self.base_dir = base_dir
-        self.objects = objects
+        self.objects = resolver
         self.c = _Content(self.cfg)
         self.line = 0
         self._dispatch: dict[type, Callable[[Any], None]] = {
@@ -131,6 +143,8 @@ class _Renderer:
             Code: self.code,
             Toc: self.toc,
             PageBreak: self.pagebreak,
+            Table: self.table,
+            Figure: self.figure,
         }
 
     def node(self, node: Node) -> None:
@@ -191,12 +205,7 @@ class _Renderer:
         contents = [self.c.content(item, node.line) for item in node.items]
         if node.plural:
             return contents
-        single = contents[0]
-        # Библиотека отличает одиночное содержимое от списка пунктов по первому элементу (Span/tuple):
-        # список, начинающийся с обычной строки, сошёл бы за пункты — оборачиваем её в Span без свойств.
-        if isinstance(single, list) and isinstance(single[0], str):
-            single = [Span(single[0]), *single[1:]]
-        return single
+        return _as_single_note(contents[0])
 
     def note(self, node: Note) -> None:
         self.doc.add_note(self._labeled(node))
@@ -223,6 +232,86 @@ class _Renderer:
     def pagebreak(self, node: PageBreak) -> None:
         self.doc.raw_doc.add_page_break()
 
+    # --- таблицы и рисунки ---
+
+    @staticmethod
+    def _number(node: Table | Figure) -> str | None:
+        """Номер объекта: вычисленный ``number`` (фаза 3) либо явный ``n``; ``n=none`` -> ``None``."""
+        if node.no_number:
+            return None
+        return node.number if node.number is not None else node.n
+
+    def _cell(self, cell: Cell) -> TextContent:
+        if isinstance(cell.content, Merge):
+            return ""
+        return self.c.content(cell.content, cell.line)
+
+    def table(self, node: Table) -> None:
+        headers = [[self._cell(c) for c in row] for row in node.grid_header]
+        if node.rows_obj is not None:
+            rows = self.objects.rows(node.rows_obj, node.ncols)
+        else:
+            rows = [[self._cell(c) for c in row] for row in (node.grid_body or [])]
+        widths = resolve_widths(node.widths, self.cfg.body_width_mm, node.line)
+
+        number = self._number(node)
+        kwargs: dict[str, Any] = {}
+        if node.title is not None:
+            if number is None:
+                raise MarkupError(
+                    "у таблицы есть title, но нет номера: название выводится только вместе с номером (задайте n=…)",
+                    line=node.line,
+                )
+            kwargs["caption_title"] = self.c.plain(node.title, node.line)
+        if number is not None:
+            kwargs["caption_num"] = number
+        if node.continuation is not None:
+            kwargs["continuation_label"] = node.continuation
+        if node.unit is not None:
+            kwargs["unit_right"] = node.unit
+        if node.header_merges:
+            kwargs["header_merges"] = list(node.header_merges)
+        if node.aligns is not None:
+            kwargs["col_aligns"] = node.aligns
+        if node.no_bottom_border:
+            kwargs["no_bottom_border"] = True
+        if node.no_inner_h:
+            kwargs["no_inner_h"] = True
+        if node.split_after is not None:
+            kwargs["double_split_after_col"] = node.split_after
+        if node.repeat is not None:
+            kwargs["header_rows_count"] = node.repeat
+        if node.spacer is not None:
+            kwargs["add_trailing_spacer"] = node.spacer
+        if node.notes:
+            kwargs["footer_notes"] = [self.c.content(n, node.line) for n in node.notes]
+
+        tbl = self.doc.add_table(headers, rows, widths, **kwargs)
+        # Слияния тела: строки тела в таблице начинаются с индекса len(headers) (подпись/ед. изм. — абзацы
+        # до таблицы, примечания — строка после тела), поэтому сдвиг = число строк шапки.
+        shift = len(headers)
+        for r1, c1, r2, c2 in node.body_merges:
+            merged = tbl.cell(shift + r1, c1).merge(tbl.cell(shift + r2, c2))
+            # python-docx переносит абзацы поглощённых ячеек (у них есть пустой run) — оставляем один абзац,
+            # как делает add_table для слияний шапки.
+            for extra in list(merged.paragraphs[1:]):
+                extra._element.getparent().remove(extra._element)
+
+    def figure(self, node: Figure) -> None:
+        assert node.src is not None
+        path = self.objects.image(node.src, line=node.line)
+        kwargs: dict[str, Any] = {}
+        number = self._number(node)
+        if number is not None:
+            kwargs["number"] = number
+        if node.width_mm is not None:
+            kwargs["width_mm"] = node.width_mm
+        if node.legend is not None:
+            kwargs["legend_runs"] = self.c.content(node.legend, node.line)
+        if node.note is not None:
+            kwargs["note_text"] = _as_single_note(self.c.content(node.note, node.line))
+        self.doc.add_figure(path, self.c.content(node.caption, node.line), **kwargs)
+
 
 def render_nodes(
     doc: Any,
@@ -232,7 +321,8 @@ def render_nodes(
     objects: dict[str, Any] | None = None,
 ) -> None:
     """Вызвать ``doc.add_*`` для каждого узла по порядку документа."""
-    renderer = _Renderer(doc, Path(base_dir) if base_dir is not None else Path(os.getcwd()), dict(objects or {}))
-    for node in nodes:
-        renderer.node(node)
+    with ObjectResolver(objects, base_dir) as resolver:
+        renderer = _Renderer(doc, resolver)
+        for node in nodes:
+            renderer.node(node)
 

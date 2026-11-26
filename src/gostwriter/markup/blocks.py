@@ -29,6 +29,7 @@ from .attrs import BLOCK_TAGS, SELF_CLOSING_BLOCK, ParsedAttrs, locate, parse_at
 from .errors import MarkupError
 from .inline import Joined, parse_inline
 from .lists import is_marker_line, parse_list
+from .tag_table import parse_figure, parse_table
 
 _TAG_NAME = re.compile(r"</?([a-z][a-z0-9-]*)")
 _HEADING = re.compile(r"^(#+)( +)(.*)$")
@@ -38,9 +39,11 @@ HEADING_FLAGS = ("unnumbered", "no-toc")
 
 # Тег -> (раздел плана). Распознаются, но рендер появится позже.
 _LATER_TAGS = frozenset(
-    {"table", "notes", "figure", "legend", "formula", "where", "appendix", "callout", "call", "include",
+    {"formula", "where", "appendix", "callout", "call", "include",
      "title-page", "executors", "abstract", "terms", "abbreviations"}
 )
+# Дочерние теги: допустимы только внутри родителя.
+_CHILD_ONLY = {"notes": "table", "legend": "figure"}
 
 # строка тела: (номер строки, колонка начала текста, текст)
 _Body = list[tuple[int, int, str]]
@@ -168,6 +171,8 @@ class _BlockParser:
         name, start_line = tag.name, self.ln(start)
         if tag.closing:
             raise MarkupError(f"закрывающий тег </{name}> без открывающего", line=start_line, col=1)
+        if name in _CHILD_ONLY:
+            raise MarkupError(f"тег <{name}> допустим только внутри <{_CHILD_ONLY[name]}>", line=start_line, col=1)
         if name in _LATER_TAGS:
             raise MarkupError(f"тег <{name}> пока не поддерживается", line=start_line, col=1)
 
@@ -322,4 +327,6 @@ _HANDLERS: dict[str, Callable[..., Node]] = {
     "example": _BlockParser.h_example,
     "toc": _BlockParser.h_toc,
     "pagebreak": _BlockParser.h_pagebreak,
+    "table": parse_table,
+    "figure": parse_figure,
 }

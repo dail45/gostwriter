@@ -179,6 +179,9 @@ class Table(Node):
     spacer: bool | None = None
     notes: list[list[Inline]] = field(default_factory=list)
     number: str | None = None
+    ncols: int = 0
+    header_merges: list[tuple[int, int, int, int]] = field(default_factory=list)
+    body_merges: list[tuple[int, int, int, int]] = field(default_factory=list)
 
 
 @dataclass(kw_only=True)
