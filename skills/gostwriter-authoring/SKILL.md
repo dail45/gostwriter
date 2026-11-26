@@ -130,6 +130,7 @@ out = doc.save(Path("report_gost.docx"))
 2. **Paragraph & Heading Discipline**:
    - **Never** insert empty paragraphs (`doc.add_text("")`) as vertical spacers before headings, lists, or tables (forbidden by GOST). Vertical spacing lives in style definitions.
    - **Never** end headings (`#`..`#########`, `{unnumbered}`, `{no-toc}`, or `<point>`) with a period `.` (except sentences inside `<point>` / `add_point`).
+   - **Never** type section/point numbers manually inside `#`..`#########` or `<point>` (`add_point`) — Word applies multilevel numbering automatically. `<point>` inherits 3rd-level numbering (`ilvl=2` -> `X.Y.Z` via `base="heading_3"`), so use it only **under a `##` level-2 subsection**, always with **at least two `<point>` blocks** (by GOST 7.32-2017 cl. 6.4.3 a lone point is unnumbered: use a normal paragraph instead).
    - In GWML, `{unnumbered}` puts a heading into the TOC without a number (`ВВЕДЕНИЕ`, `ЗАКЛЮЧЕНИЕ`, `СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ`); `{no-toc}` omits both number and TOC entry. Structural blocks (`add_nir_title_page`, `add_executors_list`, `add_nir_abstract`, `doc.add_toc`, `add_nir_terms`, `add_nir_abbreviations`) are called directly in Python before `doc.write(...)`.
 
 3. **Lists & Alphabets**:

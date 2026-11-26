@@ -322,7 +322,7 @@ MarkupError(message, *, line=None, col=None, source="<markup>")              # a
 | --- | --- | --- |
 | `# Title` .. `######### Title` | `add_heading` | `{unnumbered}`, `{no-toc}` (implies `numbered=False`) |
 | `<p>…</p>` | `add_text` | `style=`, `align=left\|center\|right\|justify` |
-| `<point>…</point>` | `add_point` | — |
+| `<point>…</point>` | `add_point` | level-3 (`X.Y.Z`) auto-numbered body point (use under `##`, omit manual number) |
 | `- item`, `а) item`, `1) item` | `add_list` | 2+ space indent for nested levels (mixed kinds allowed) |
 | `<sources>…</sources>` | `add_bibliography` | `- …` lines |
 | `<table>…</table>` | `add_table` (+ body merges) | `id`, `n` (`none`), `title`, `widths` (req., one `*`), `align` (`l c r j`), `continuation`, `unit`, `no-bottom-border`, `no-inner-h`, `split-after`, `repeat`, `spacer`, `rows=@obj`, child `<notes>` |
