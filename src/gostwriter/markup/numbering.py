@@ -148,23 +148,25 @@ def assign(nodes: list[Node], state: MarkupState, spec: Any) -> None:
             state.appendix_code = code
             state.appendix_counters = {k: 0 for k in state.appendix_counters}
             node.number = code
-        elif node.no_number:
-            node.number = None
-        elif node.n is not None:
-            node.number = node.n  # явный номер: счётчик не двигается
-        else:
-            node.number = _next_number(state, kind, node.line, sep, by_section, node.source)
+        elif isinstance(node, (Table, Figure, Formula)):
+            if node.no_number:
+                node.number = None
+            elif node.n is not None:
+                node.number = node.n  # явный номер: счётчик не двигается
+            else:
+                node.number = _next_number(state, kind, node.line, sep, by_section, node.source)
+        else:  # pragma: no cover
+            continue
 
-        node_id = getattr(node, "id", None)
-        if node_id is not None:
-            if node_id in state.ids:
+        if node.id is not None:
+            if node.id in state.ids:
                 raise MarkupError(
-                    f"повторяющийся id «{node_id}» ({_KIND_RU[state.ids[node_id][0]]} уже объявлена ранее)",
+                    f"повторяющийся id «{node.id}» ({_KIND_RU[state.ids[node.id][0]]} уже объявлена ранее)",
                     line=node.line,
                     col=1,
                     source=node.source or DEFAULT_SOURCE,
                 )
-            state.ids[node_id] = (kind, node.number)
+            state.ids[node.id] = (kind, node.number)
 
     check_refs(nodes, state)
 
@@ -219,4 +221,4 @@ def resolve_ref(ref: Ref, ids: dict[str, tuple[str, str | None]]) -> str:
     return number
 
 
-__all__ = ["MarkupState", "get_state", "assign", "check_refs", "resolve_ref", "node_inlines", "iter_refs"]
+__all__ = ["MarkupState", "assign", "check_refs", "get_state", "iter_refs", "node_inlines", "resolve_ref"]

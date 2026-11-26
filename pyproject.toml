@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gost-writer"
-version = "0.2.0"
+version = "0.3.0"
 description = "GostWriter — программная вёрстка, стилизация, неразрушающее редактирование и генерация шаблонов Microsoft Word (.docx/.dotx) по ГОСТ 7.32-2017 и ВКР"
 readme = "README.md"
 requires-python = ">=3.11"

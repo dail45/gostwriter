@@ -7,8 +7,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..authoring.lists import ListItem
 from ..authoring.nir_elements import (
@@ -25,8 +26,8 @@ from .ast import (
     Appendix,
     Call,
     Callout,
-    Code,
     Cell,
+    Code,
     Dash,
     Example,
     Figure,

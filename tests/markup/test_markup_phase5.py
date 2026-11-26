@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import base64
+import os
+import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -257,3 +260,20 @@ def test_cli_missing_file_returns_one(tmp_path: Path, capsys):
     assert rc == 1
     assert "missing.gw" in captured.err
     assert "Traceback" not in captured.err
+
+
+def test_cli_module_entry_point_check(tmp_path: Path):
+    src = _write(tmp_path / "ok.gw", "# Заголовок\n\nТекст.\n")
+    env = dict(os.environ)
+    src_root = str(Path(__file__).resolve().parents[2] / "src")
+    env["PYTHONPATH"] = os.pathsep.join([src_root, env.get("PYTHONPATH", "")])
+    env["PYTHONIOENCODING"] = "utf-8"
+    res = subprocess.run(
+        [sys.executable, "-m", "gostwriter.markup", "check", str(src)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+    )
+    assert res.returncode == 0
+    assert "OK:" in res.stdout

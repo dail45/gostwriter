@@ -10,7 +10,7 @@ from typing import Any
 from .errors import DEFAULT_SOURCE, MarkupError
 
 try:
-    from string.templatelib import Template  # Python 3.14+ (PEP 750)
+    from string.templatelib import Template  # type: ignore[import-not-found]  # Python 3.14+ (PEP 750)
 except ImportError:  # pragma: no cover
     Template = None  # type: ignore[assignment,misc]
 

@@ -66,7 +66,7 @@ def _write(
         # ссылки). Если упадёт уже сам рендер, документ остаётся частично заполненным, а счётчики — продвинутыми.
         state = get_state(doc).copy()
         assign(nodes, state, doc.config.elements.markup)
-        doc._markup_state = state
+        setattr(doc, "_markup_state", state)
         render_nodes(
             doc,
             nodes,
@@ -149,7 +149,7 @@ def render(src: str | Path, out: str | Path, *, config: Any = None, **objects: A
         doc = create_document(cfg)
         state = get_state(doc).copy()
         assign(nodes, state, doc.config.elements.markup)
-        doc._markup_state = state
+        setattr(doc, "_markup_state", state)
         render_nodes(
             doc,
             nodes,

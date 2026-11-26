@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from .ast import ObjRef
 from .errors import MarkupError
@@ -237,8 +238,8 @@ def parse_attrs(
         if i < n and not body[i].isspace():
             raise err("после значения атрибута ожидался пробел", i)
 
-    for name, raw in raws.items():
-        result.values[name] = _coerce(tag, name, schema[name], raw, result.positions[name], interps)
+    for name, opt_raw in raws.items():
+        result.values[name] = _coerce(tag, name, schema[name], opt_raw, result.positions[name], interps)
     for name, spec in schema.items():
         if spec.required and name not in result.values:
             raise MarkupError(f"у тега <{tag}> обязателен атрибут «{name}»", line=line, col=col)

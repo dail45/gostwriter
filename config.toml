@@ -72,3 +72,7 @@ first_line_cm = 1.25
 # heading = "ОГЛАВЛЕНИЕ"
 # [elements.note]
 # style = "quote"
+# [elements.markup]
+# numbering = "continuous"
+# number_sep = "."
+# typographic_dash = true

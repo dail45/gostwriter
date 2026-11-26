@@ -9,8 +9,8 @@ from __future__ import annotations
 import os
 import re
 import textwrap
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from ..enums import ListKind
 from .ast import (
@@ -26,18 +26,29 @@ from .ast import (
     PageBreak,
     Paragraph,
     Point,
-    Ref,
-    Styled,
-    Footnote,
     Toc,
 )
-from .attrs import BLOCK_TAGS, SELF_CLOSING_BLOCK, ParsedAttrs, locate, parse_attrs, scan_tag
+from .attrs import (
+    BLOCK_TAGS,
+    SELF_CLOSING_BLOCK,
+    ParsedAttrs,
+    locate,
+    parse_attrs,
+    scan_tag,
+)
 from .errors import DEFAULT_SOURCE, MarkupError
 from .frontmatter import has_frontmatter
 from .inline import Joined, parse_inline
 from .lists import is_marker_line, parse_list
 from .source import SENTINEL_START, InterpMap, prepare, resolve_interps
-from .tag_blocks import parse_appendix, parse_call, parse_callout, parse_formula, parse_nir, parse_where
+from .tag_blocks import (
+    parse_appendix,
+    parse_call,
+    parse_callout,
+    parse_formula,
+    parse_nir,
+    parse_where,
+)
 from .tag_table import parse_figure, parse_table
 
 _TAG_NAME = re.compile(r"</?([a-z][a-z0-9-]*)")
@@ -61,7 +72,7 @@ def _stamp_nodes(nodes: list[Node], source: str) -> None:
 
 
 def _stamp_refs(node: Node, source: str) -> None:
-    from .numbering import node_inlines, iter_refs
+    from .numbering import iter_refs, node_inlines
 
     for inlines in node_inlines(node):
         for ref in iter_refs(inlines):
@@ -175,7 +186,7 @@ class _BlockParser:
         hashes, spaces, rest = m.group(1), m.group(2), m.group(3).rstrip()
         if len(hashes) > 9:
             raise MarkupError("уровень заголовка не может быть больше 9 (#########)", line=lineno, col=1)
-        title, flags = rest, []
+        title, flags = rest, []  # type: ignore[var-annotated]
         fm = _HEADING_FLAGS.match(rest)
         if fm is not None:
             title = fm.group(1)

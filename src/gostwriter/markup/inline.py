@@ -11,13 +11,19 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Iterable
 
 from .ast import Dash, Footnote, Inline, Ref, Styled, Text
 from .attrs import BLOCK_TAGS, INLINE_TAGS, ParsedAttrs, parse_attrs, scan_tag
 from .errors import MarkupError
-from .source import SENTINEL_RE, SENTINEL_START, InterpMap, format_interp, resolve_interps
+from .source import (
+    SENTINEL_RE,
+    SENTINEL_START,
+    InterpMap,
+    format_interp,
+    resolve_interps,
+)
 
 ESCAPABLE = frozenset("\\*`<>|^-@{}")
 _SPECIAL = re.compile(r"[\\*`<\ue000-]")

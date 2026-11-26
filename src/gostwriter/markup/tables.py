@@ -220,6 +220,13 @@ def parse_aligns(text: str, ncols: int, line: int, col: int = 1) -> list[str]:
 
 
 __all__ = [
-    "Grid", "Merge", "MergeBox", "parse_grid", "resolve_merges", "resolve_widths", "parse_widths", "parse_aligns",
+    "Grid",
+    "Merge",
+    "MergeBox",
+    "parse_aligns",
+    "parse_grid",
+    "parse_widths",
+    "resolve_merges",
+    "resolve_widths",
     "split_row",
 ]

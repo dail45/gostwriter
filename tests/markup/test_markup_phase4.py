@@ -27,7 +27,6 @@ from gostwriter import (
 )
 from gostwriter.enums import AppendixStatus
 from gostwriter.markup import MarkupError, parse
-from gostwriter.markup.ast import Appendix, Call, Callout, Formula, Nir
 from tests.golden.normalize import extract_parts
 
 PNG = base64.b64decode(

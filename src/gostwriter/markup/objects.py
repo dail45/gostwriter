@@ -67,26 +67,26 @@ class ObjectResolver:
         """Путь к существующему файлу рисунка: строка/Path, объект с ``savefig`` или функция ``f(path)``."""
         if isinstance(src, ObjRef):
             value = self.get(src)
-            pos = {"line": src.line, "col": src.col}
+            err_line, err_col = src.line, src.col
             label = f"@{src.name}"
         else:
-            value, pos, label = src, {"line": line, "col": 1}, None
+            value, err_line, err_col, label = src, line, 1, None
 
         if isinstance(value, (str, os.PathLike)):
             path = Path(value)
             if not path.is_absolute():
                 path = self.base_dir / path
             if not path.is_file():
-                raise MarkupError(f"файл рисунка не найден: {path}", **pos)
+                raise MarkupError(f"файл рисунка не найден: {path}", line=err_line, col=err_col)
             return path
         if hasattr(value, "savefig"):
-            return self._render_to_png(label, pos, lambda p: value.savefig(p))
+            return self._render_to_png(label, err_line, err_col, lambda p: value.savefig(p))
         if callable(value):
-            return self._render_to_png(label, pos, value)
+            return self._render_to_png(label, err_line, err_col, value)
         assert isinstance(src, ObjRef)
         raise self._type_error(src, _IMAGE_HINT, value)
 
-    def _render_to_png(self, label: str | None, pos: dict[str, int], draw: Callable[[str], Any]) -> Path:
+    def _render_to_png(self, label: str | None, err_line: int, err_col: int, draw: Callable[[str], Any]) -> Path:
         if self._tmp is None:
             self._tmp = tempfile.TemporaryDirectory(prefix="gwml_")
         self._fig_count += 1
@@ -96,9 +96,13 @@ class ObjectResolver:
         except MarkupError:
             raise
         except Exception as exc:  # ошибка пользовательского кода рисования
-            raise MarkupError(f"{label or 'рисунок'}: ошибка при создании картинки: {exc}", **pos) from exc
+            raise MarkupError(
+                f"{label or 'рисунок'}: ошибка при создании картинки: {exc}", line=err_line, col=err_col
+            ) from exc
         if not path.is_file():
-            raise MarkupError(f"{label or 'рисунок'}: функция не создала файл {path.name}", **pos)
+            raise MarkupError(
+                f"{label or 'рисунок'}: функция не создала файл {path.name}", line=err_line, col=err_col
+            )
         return path
 
     # --- строки таблицы ---
@@ -131,8 +135,10 @@ class ObjectResolver:
             raise MarkupError(f"@{ref.name}[{i}][{j}]: bool не поддерживается как ячейка", line=ref.line, col=ref.col)
         if isinstance(cell, (int, float)):
             return str(cell)
-        if isinstance(cell, (str, Span)):
+        if isinstance(cell, str):
             return cell
+        if isinstance(cell, Span):
+            return cell  # type: ignore[return-value]  # authoring/text.py:72 принимает одиночный Span
         if isinstance(cell, Sequence) and all(isinstance(s, (str, Span, tuple)) for s in cell):
             return list(cell)
         raise MarkupError(

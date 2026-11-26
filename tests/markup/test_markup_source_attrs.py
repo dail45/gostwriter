@@ -9,7 +9,6 @@ from gostwriter.markup.ast import ObjRef
 from gostwriter.markup.attrs import locate, parse_attrs, scan_tag
 from gostwriter.markup.source import prepare
 
-
 # --- MarkupError -------------------------------------------------------------------------------------
 
 
