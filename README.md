@@ -267,8 +267,8 @@ gostwriter build examples/report.gw -o report.docx [--pdf]
 ```text
 presets.gost_732_2017(basics, amendment_right_10mm=...) ─┐
 presets.vkr_dik_2018(basics) ────────────────────────────┤──►  DocConfig
-свой билдер (register_preset) / файл TOML (extends=...) ─┘      ├─ basics         шрифты, кегли, интервал, отступы, тире, язык
-                                                                ├─ page           формат, поля, расстояния до колонтитулов
+глобальный пресет (~/.gostwriter/presets/*.py) / ────────┤      ├─ basics         шрифты, кегли, интервал, отступы, тире, язык
+register_preset(...) / файл TOML (extends=...) ──────────┘      ├─ page           формат, поля, расстояния до колонтитулов
                                                                 ├─ header_footer  номер страницы и шифр документа
                                                                 ├─ word           переносы, обновление полей, сноски, галерея стилей
                                                                 ├─ styles         ВСЕ абзацные, символьные и табличные стили (+ docDefaults)
@@ -278,10 +278,10 @@ presets.vkr_dik_2018(basics) ─────────────────
 
 Конфиг получают **двумя способами**:
 
-1. **Билдер пресета** — функция `fn(basics, **options) -> DocConfig`: `presets.gost_732_2017(...)`, `presets.vkr_dik_2018(...)`, `get_preset("gost_732_2017")`; свой билдер регистрируется через `register_preset("my_uni", fn)`, список имён — `available_presets()`. `Basics` — это *параметры билдера*: он один раз «разворачивает» их в конкретные значения стилей, нумерации и elements.
+1. **Билдер пресета** — функция `fn(basics, **options) -> DocConfig`: `presets.gost_732_2017(...)`, `presets.vkr_dik_2018(...)`, `get_preset("gost_732_2017")` или любой глобально установленный пресет строкой `get_preset("my_uni")`. Свои пресеты можно подключать временно в коде (`register_preset("my_uni", fn)`) или установить глобально в `~/.gostwriter/presets/` (`GOSTWRITER_PRESETS_DIR`) командой `gostwriter-config preset add my_uni.py`; список имён — `available_presets()`, подробные метаданные (`PresetInfo`) — `list_presets()` / `get_preset_info(name)`. `Basics` — это *параметры билдера*: он один раз «разворачивает» их в конкретные значения стилей, нумерации и elements.
 2. **TOML v2** — файл `extends = "<пресет>"` + только ваши отличия (`load_config(path)`), см. ниже.
 
-Везде, где принимается конфиг (`create_document`, `open_document`, `convert_to_preset`, `build_dotx_template`), можно передать `DocConfig`, имя пресета / `StandardPreset` или путь к `.toml`; `None` — ГОСТ 7.32-2017. Библиотека **не читает `config.toml` неявно**.
+Везде, где принимается конфиг (`create_document`, `open_document`, `convert_to_preset`, `build_dotx_template`), можно передать `DocConfig`, имя пресета строкой (встроенного, пользовательского или `StandardPreset`) или путь к `.toml`; `None` — `"gost_732_2017"`. Библиотека **не читает `config.toml` неявно**.
 
 ### Python: правки кодом
 
@@ -406,15 +406,27 @@ dump_toml(cfg, "my.toml", diff_only=True)        # ... и сохранить о�
 - **Новый стиль.** Тип задаёт `type = "paragraph"` (по умолчанию) / `"character"` / `"table"`; `name` и `style_id` обязательны.
 - Список ВСЕХ ключей и значений пресета — полный дамп (см. CLI ниже).
 
-### CLI: `gostwriter-config`
+### CLI и глобальные пользовательские пресеты (`gostwriter-config`)
+
+Пользовательский пресет — это `.py`-файл с шапкой `PRESET` (`name`, `title`, `description`, `when_to_use`, опционально `aliases`, `base`, `options`) и функцией `build(basics=None, **options) -> DocConfig`. После установки командой `gostwriter-config preset add ...` пресет сохраняется в `~/.gostwriter/presets/` (`GOSTWRITER_PRESETS_DIR`) и сразу доступен по строковому имени везде (`create_document("my_uni")`, `extends = "my_uni"` в TOML / `.gw`), без правки `StandardPreset`.
 
 ```bash
+# Список всех доступных пресетов (встроенные + пользовательские) с метаданными
+gostwriter-config presets [--json] [--all]
+
+# Создание, проверка, установка и удаление пользовательского пресета
+gostwriter-config preset init my_uni.py --name my_uni --base gost_732_2017
+gostwriter-config preset validate my_uni.py
+gostwriter-config preset add my_uni.py [--force]
+gostwriter-config preset show my_uni [--json]
+gostwriter-config preset remove my_uni
+
 # Полный дамп итогового конфига пресета или файла (видны все ключи и значения)
 gostwriter-config dump gost_732_2017 -o resolved.toml      # или: python -m gostwriter.config dump ...
-gostwriter-config dump vkr
+gostwriter-config dump my_uni
 gostwriter-config dump config.toml --diff                  # только отличия от пресета (extends)
 
-# Загрузка и строгая проверка файла (код возврата 1 и путь к ошибочному ключу при ошибке)
+# Загрузка и строгая проверка TOML-файла (код возврата 1 и путь к ошибочному ключу при ошибке)
 gostwriter-config validate config.toml
 ```
 
@@ -491,11 +503,13 @@ gostwriter-config validate config.toml
 
 ## AI-скиллы (`skills/`)
 
-Папка `skills/` зарегистрирована через [.agents/skills.json](.agents/skills.json) и учит AI-ассистентов корректно писать Python-скрипты на `gostwriter` (**по умолчанию всегда выбирается ГОСТ 7.32-2017** — `StandardPreset.GOST_732_2017`, а пресет ВКР используется только при явном запросе):
+Папка `skills/` зарегистрирована через [.agents/skills.json](.agents/skills.json) и учит AI-ассистентов автоматически выбирать нужный пресет (из встроенных и пользовательских в `~/.gostwriter/presets/`), создавать новые пресеты и корректно собирать/редактировать документы на `gostwriter`:
 
 | Скилл | Назначение | Материалы |
 | --- | --- | --- |
-| [`gostwriter-authoring`](skills/gostwriter-authoring/SKILL.md) | Создание документов с нуля по ГОСТ 7.32-2017 / ВКР | [правила ГОСТ](skills/gostwriter-authoring/references/gost_732_2017_rules.md), [правила ВКР](skills/gostwriter-authoring/references/vkr_rules.md), [API](skills/gostwriter-authoring/references/api_reference.md), [пример](skills/gostwriter-authoring/examples/create_gost_report.py) |
+| [`gostwriter-preset-selector`](skills/gostwriter-preset-selector/SKILL.md) | Обнаружение всех доступных пресетов (`gostwriter-config presets --json`) и выбор подходящего строкового имени | — |
+| [`gostwriter-preset-creator`](skills/gostwriter-preset-creator/SKILL.md) | Создание, валидация и глобальная установка своего `.py`-пресета с шапкой `PRESET` | [пример](skills/gostwriter-preset-creator/examples/sample_uni_preset.py) |
+| [`gostwriter-authoring`](skills/gostwriter-authoring/SKILL.md) | Создание документов с нуля по выбранному пресету (по умолчанию ГОСТ 7.32-2017) | [правила ГОСТ](skills/gostwriter-authoring/references/gost_732_2017_rules.md), [правила ВКР](skills/gostwriter-authoring/references/vkr_rules.md), [API](skills/gostwriter-authoring/references/api_reference.md), [пример](skills/gostwriter-authoring/examples/create_gost_report.py) |
 | [`gostwriter-document-editing`](skills/gostwriter-document-editing/SKILL.md) | Безопасное открытие `.docx`/`.dotx`, позиционная вставка, правка таблиц и конвертация | [пример](skills/gostwriter-document-editing/examples/edit_and_convert.py) |
 | [`gostwriter-template-dotx`](skills/gostwriter-template-dotx/SKILL.md) | Генерация и заполнение `.dotx`-шаблонов, настройка конфига (`DocConfig`, TOML v2) | [пример](skills/gostwriter-template-dotx/examples/create_and_fill_template.py) |
 
@@ -526,9 +540,9 @@ gost-writer/
 │   │   ├── styles.py               # StyleSheet, ParagraphStyleDef, CharacterStyleDef, TableFormat
 │   │   ├── elements.py             # cfg.elements.*: спецификации таблиц, списков, формул, НИР ...
 │   │   ├── numbering.py, page.py   # Схемы нумерации; страница, колонтитулы, настройки Word
-│   │   ├── presets/                # gost_732_2017, vkr_dik_2018, общий костяк, реестр (register_preset)
+│   │   ├── presets/                # gost_732_2017, vkr_dik_2018, общий костяк, реестр и глобальное обнаружение (~/.gostwriter/presets)
 │   │   ├── toml_io.py              # load_config / dump_toml (TOML v2, строгие ключи)
-│   │   └── __main__.py             # CLI: gostwriter-config dump | validate
+│   │   └── __main__.py             # CLI: gostwriter-config dump | validate | presets | preset ...
 │   ├── setup/                      # Поля, settings.xml, стили, нумерация, колонтитулы
 │   ├── authoring/                  # GostDocument, editor, add_text, add_list, add_table, add_formula, nir_elements
 │   ├── markup/                     # GWML: парсер, автонумерация, рендер, фронтматтер .gw, CLI gostwriter

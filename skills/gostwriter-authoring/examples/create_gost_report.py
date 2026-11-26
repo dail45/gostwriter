@@ -11,7 +11,6 @@ from gostwriter import (
     ExecutorGroup,
     NirAbstractData,
     NirTitlePageData,
-    StandardPreset,
     SupervisorEntry,
     add_executors_list,
     add_nir_abbreviations,
@@ -43,7 +42,7 @@ def _make_demo_chart():
 
 
 def build_sample_gost_report(out_path: str | Path) -> Path:
-    doc = create_document(StandardPreset.GOST_732_2017)
+    doc = create_document("gost_732_2017")
 
     title_data = NirTitlePageData(
         ministry=("МИНИСТЕРСТВО НАУКИ И ВЫСШЕГО ОБРАЗОВАНИЯ", "РОССИЙСКОЙ ФЕДЕРАЦИИ"),
@@ -168,10 +167,10 @@ def build_sample_gost_report(out_path: str | Path) -> Path:
 
             <note>Для сносок в пресете ГОСТ 7.32-2017 закрывающая скобка не добавляется.</note>
 
-            <example>Вызов `create_document(StandardPreset.GOST_732_2017)`</example>
+            <example>Вызов `create_document("gost_732_2017")`</example>
 
             <code caption="Листинг 1 -- Минимальный запуск">
-            doc = create_document(StandardPreset.GOST_732_2017)
+            doc = create_document("gost_732_2017")
             doc.save("report.docx")
             </code>
 

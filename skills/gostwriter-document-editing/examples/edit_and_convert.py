@@ -11,7 +11,6 @@ from docx.shared import Pt, RGBColor
 
 from gostwriter import (
     ParagraphStyle,
-    StandardPreset,
     append_table_row,
     open_document,
     set_table_cell,
@@ -56,7 +55,7 @@ def edit_and_standardize(out_path: str | Path) -> Path:
         # Открываем документ и сразу переводим в стандарт по умолчанию (ГОСТ 7.32-2017)
         doc = open_document(
             draft_path,
-            config=StandardPreset.GOST_732_2017,
+            config="gost_732_2017",
             apply_preset=True,
             restyle_tables=True,
         )

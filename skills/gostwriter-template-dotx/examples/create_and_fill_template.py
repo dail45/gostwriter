@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from gostwriter import DashStyle, StandardPreset, build_dotx_template, open_document
+from gostwriter import DashStyle, build_dotx_template, open_document
 from gostwriter.config import Basics, presets
 
 
@@ -16,7 +16,7 @@ def build_and_use_template(out_dotx: str | Path, out_docx: str | Path) -> tuple[
         config=presets.gost_732_2017(Basics(dash=DashStyle.EM_DASH)),
     )
 
-    doc = open_document(tpl_path, config=StandardPreset.GOST_732_2017)
+    doc = open_document(tpl_path, config="gost_732_2017")
     doc.add_toc()
     doc.write(
         """

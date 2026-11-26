@@ -31,22 +31,30 @@ old-format `config.toml` (`[general]`/`[typography]`/`[presets.*]`, `default_pre
 ### Two ways to get a `DocConfig`
 
 ```python
-from gostwriter import Basics, presets, get_preset, register_preset, available_presets, load_config, dump_toml
+from gostwriter import (
+    Basics, PresetInfo, available_presets, dump_toml, get_preset, get_preset_info,
+    list_presets, load_config, presets, refresh_presets, register_preset, user_presets_dir,
+)
 
 cfg = presets.gost_732_2017(Basics(dash="en"), amendment_right_10mm=True)   # builder for GOST 7.32-2017
 cfg = presets.vkr_dik_2018(Basics())                                          # builder for VKR (Dik 2018)
-cfg = get_preset("gost_732_2017")                    # by name / StandardPreset (aliases: "gost", "vkr", "dik", ...)
+cfg = get_preset("gost_732_2017")                    # by string name / alias ("gost", "vkr", "dik", or custom user preset)
 
-def my_builder(basics=None, **opts):                 # custom preset: start from a standard one and change it
+def my_builder(basics=None, **opts):                 # in-memory runtime preset
     cfg = presets.gost_732_2017(basics)
     cfg.page.margins.left_mm = 25.0
-    return cfg                                       # name/options are filled in by get_preset
+    return cfg                                       # name/options/finalize are filled in by get_preset
 
-register_preset("my_uni", my_builder)                # then: get_preset("my_uni"), `extends = "my_uni"` in TOML
-available_presets()                                  # ['gost_732_2017', 'vkr', 'my_uni']
+register_preset("my_uni", my_builder, info={"title": "My Uni", "description": "...", "when_to_use": "..."})
+available_presets()                                  # ['gost_732_2017', 'vkr', 'my_uni', ...]
+list_presets(include_broken=False)                   # list[PresetInfo] across builtin, runtime & ~/.gostwriter/presets/
+get_preset_info("gost")                              # PresetInfo(name='gost_732_2017', title=..., options=..., ...)
+user_presets_dir()                                   # ~/.gostwriter/presets (or GOSTWRITER_PRESETS_DIR)
 cfg = load_config("config.toml")                     # TOML v2 (see below); also accepts TOML text or a dict
 text = dump_toml(cfg, "out.toml", diff_only=False)   # full dump, or only differences from the preset
 ```
+
+Global custom preset `.py` files in `~/.gostwriter/presets/` (`GOSTWRITER_PRESETS_DIR`) declare a `PRESET = {"name": ..., "title": ..., "description": ..., "when_to_use": ..., "aliases": [...], "base": ..., "options": {...}}` header and `def build(basics=None, **opts) -> DocConfig`, and are managed via `gostwriter-config presets` / `gostwriter-config preset init|validate|add|show|remove` (also `install_preset_file`, `validate_preset_file`, `remove_preset_file`, `scaffold_preset_file` in `gostwriter.config`).
 
 Other `DocConfig` members: `cfg.copy()` (deep copy), `cfg.validate()` (raises `ConfigError` with a dotted path),
 `cfg.with_basics(**changes)` (rebuilds the preset with new `Basics` and re-applies all your edits; the original is untouched),
@@ -193,7 +201,7 @@ first_line_dxa = 709
 - Load pipeline: `get_preset(extends, Basics(**basics), **options)` -> deep merge (tables merge, lists/scalars replace) -> strict parse -> `validate()`.
 - **Strict keys**: an unknown key / bad type / dangling style key raises `ConfigError` with a dotted path (e.g. `elements.table.caption.lable`). Nothing is silently dropped.
 - `"@none"` = `None` (TOML has no null); `"@delete"` as a dict-entry value (`styles.<key>`, `numbering.<key>`, `list_style_map` entries) removes that entry from the preset.
-- CLI: `gostwriter-config dump <preset|file.toml> [--diff] [-o out.toml]`, `gostwriter-config validate file.toml` (also `python -m gostwriter.config ...`).
+- CLI: `gostwriter-config dump <preset|file.toml> [--diff] [-o out.toml]`, `gostwriter-config validate file.toml`, `gostwriter-config presets [--json] [--all]`, `gostwriter-config preset init|validate|add|show|remove ...` (also `python -m gostwriter.config ...`).
 
 ## Enums
 

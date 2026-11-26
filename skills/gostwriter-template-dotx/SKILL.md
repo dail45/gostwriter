@@ -1,26 +1,29 @@
 ---
 name: gostwriter-template-dotx
-description: Generate empty pre-configured Word templates (.dotx), fill .dotx templates into .docx reports, or customize the document configuration (DocConfig / TOML v2 file - dash style em/en, margins, amendment_right_10mm, fonts, styles) using GostWriter (gostwriter). Defaults to GOST 7.32-2017 unless VKR is explicitly requested.
+description: Generate empty pre-configured Word templates (.dotx), fill .dotx templates into .docx reports, or customize the document configuration (DocConfig / TOML v2 / global presets) using GostWriter (gostwriter). Supports built-in GOST 7.32-2017 (default), VKR Dik 2018, and user presets in ~/.gostwriter/presets.
 ---
 
 # Creating `.dotx` Templates & Tuning the Configuration
 
 Use `build_dotx_template` to produce clean empty `.dotx` Word templates containing only configured A4 geometry, running headers/footers with `PAGE` fields, all 36 quick styles, multilevel numbering definitions, and hyphenation/field-update settings. Everything in the template comes from a `DocConfig`.
 
-## Default Standard
+## Preset Discovery & Default Standard
 
-Always default to **GOST 7.32-2017** (`StandardPreset.GOST_732_2017`) unless the user explicitly asks for a **VKR / Dik 2018** template (`StandardPreset.VKR_DIK_2018`). `build_dotx_template(out)` with no config is GOST 7.32-2017. A `config.toml` in the working directory is never read implicitly: pass it explicitly.
+Check installed presets first with `gostwriter-config presets --json` or `list_presets()` (see `gostwriter-preset-selector`), and pass the chosen preset name as a string (`"gost_732_2017"`, `"vkr"`, or any custom preset installed in `~/.gostwriter/presets/`). Default to **`"gost_732_2017"`** when no specific standard or custom preset matches the request. `build_dotx_template(out)` with no config uses `"gost_732_2017"`. A `config.toml` in the working directory is never read implicitly: pass it explicitly.
 
 ## 1. Build Empty `.dotx` Templates
 
-`build_dotx_template(out_path, config=None)`: `config` is a `DocConfig`, a preset name / `StandardPreset`, or a path to a TOML v2 file.
+`build_dotx_template(out_path, config=None)`: `config` is a `DocConfig`, a preset name string (or `StandardPreset` for compatibility), or a path to a TOML v2 file.
 
 ```python
 from pathlib import Path
-from gostwriter import Basics, StandardPreset, build_dotx_template, presets, verify_dotx_with_word
+from gostwriter import Basics, build_dotx_template, get_preset, presets, verify_dotx_with_word
 
 # GOST 7.32-2017 template (margins 20/20/30/15 mm, bottom-center PAGE, no doc code, em-dash)
-gost_tpl = build_dotx_template("Шаблон_ГОСТ.dotx", StandardPreset.GOST_732_2017)
+gost_tpl = build_dotx_template("Шаблон_ГОСТ.dotx", "gost_732_2017")
+
+# Or any global user preset by its string name:
+# custom_tpl = build_dotx_template("Шаблон_ВУЗ.dotx", "my_uni")
 
 # With Amendment 1 right margin (10 mm) and en-dash U+2013: these are builder arguments of the preset
 cfg = presets.gost_732_2017(Basics(dash="en"), amendment_right_10mm=True)
@@ -30,9 +33,9 @@ gost_am_tpl = build_dotx_template("Шаблон_ГОСТ_поправка.dotx",
 # pages, quick_count, margins_mm = verify_dotx_with_word(gost_tpl)
 ```
 
-Only use the VKR preset when requested for VKR (the document code is part of the config):
+Only use `"vkr"` when requested for VKR Dik 2018 (the document code is part of the config):
 ```python
-vkr = presets.vkr_dik_2018()
+vkr = get_preset("vkr")
 vkr.header_footer.doc_code.text = "12345.ДП26"
 vkr_tpl = build_dotx_template("Шаблон_ВКР.dotx", vkr)
 ```
@@ -42,9 +45,9 @@ vkr_tpl = build_dotx_template("Шаблон_ВКР.dotx", vkr)
 `open_document` natively reads `.dotx` packages, retains every style and numbering ID, and `doc.save("out.docx")` automatically converts the OPC content-type back to `.docx` (`wordprocessingml.document.main+xml`).
 
 ```python
-from gostwriter import open_document, StandardPreset
+from gostwriter import open_document
 
-doc = open_document("Шаблон_ГОСТ.dotx", StandardPreset.GOST_732_2017)   # second argument = config (None -> GOST)
+doc = open_document("Шаблон_ГОСТ.dotx", "gost_732_2017")   # second argument = config (None -> "gost_732_2017")
 doc.add_toc()
 doc.write(
     """
@@ -108,7 +111,9 @@ Equivalent code-level knobs (the TOML tables map 1:1 onto `DocConfig`):
 - `cfg.word.update_fields_on_open = True`: instructs Microsoft Word to refresh `TOC` and `PAGE` fields when opening.
 - `cfg.with_basics(dash="en")`: change base values of an already tuned config without losing your edits.
 
-Shell helpers: `python -m gostwriter.config validate my.toml` (strict check, exit code 1 on error) and `python -m gostwriter.config dump gost_732_2017 -o resolved.toml` (full dump of every key and value; add `--diff` to a file/config dump to see only differences from the preset). The ready-made generators accept the same file: `python -m generators.templates.build_gost732_dotx --config my.toml`.
+Shell helpers: `gostwriter-config validate my.toml`, `gostwriter-config dump gost_732_2017 -o resolved.toml` (`--diff` for differences only), and global preset management `gostwriter-config presets --json`, `gostwriter-config preset init|validate|add|show|remove` (also `python -m gostwriter.config ...`). Ready-made generators accept the same config: `python -m generators.templates.build_gost732_dotx --config my.toml`.
+
+To author and install a reusable custom preset globally in `~/.gostwriter/presets/`, see `gostwriter-preset-creator`.
 
 ## Runnable Example
 

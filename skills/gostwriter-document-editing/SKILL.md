@@ -1,11 +1,13 @@
 ---
 name: gostwriter-document-editing
-description: Safely open existing .docx or .dotx Word documents in Python using GostWriter (gostwriter), search headings/paragraphs/tables, insert new GOST-formatted blocks at any position, replace text or placeholders without losing formatting/formulas/footnotes, edit table rows, and convert arbitrary documents to GOST 7.32-2017 (default) or VKR Dik 2018. Use whenever modifying or restyling an existing Word file.
+description: Safely open existing .docx or .dotx Word documents in Python using GostWriter (gostwriter), search headings/paragraphs/tables, insert new GOST-formatted blocks at any position, replace text or placeholders without losing formatting/formulas/footnotes, and convert arbitrary documents to any built-in or global user preset (default GOST 7.32-2017). Use whenever modifying or restyling an existing Word file.
 ---
 
 # Non-Destructive Editing & Standard Conversion with GostWriter (`gostwriter`)
 
 Use `open_document` and the positional editing API whenever modifying an existing `.docx` or filling a `.dotx` template. Never load with raw `docx.Document()` to append GOST blocks directly—that risks overwriting `word/numbering.xml` IDs or `word/footnotes.xml`.
+
+Before picking a target preset, check available presets via `gostwriter-config presets --json` or `list_presets()` (see `gostwriter-preset-selector`), and pass the preset name as a plain string (e.g. `"gost_732_2017"`, `"vkr"`, or a global user preset name from `~/.gostwriter/presets/`).
 
 ## Two Safe Opening Modes
 
@@ -13,20 +15,20 @@ Use `open_document` and the positional editing API whenever modifying an existin
 Preserves existing margins, headers/footers, custom lists, existing footnotes, landscape sections, and borderless layout tables. Only injects missing `gostwriter` paragraph/character styles and conflict-free numbering IDs for newly inserted blocks.
 
 ```python
-from gostwriter import StandardPreset, open_document
+from gostwriter import open_document
 
-doc = open_document("existing.docx")  # config=None -> GOST_732_2017 styles for new inserts, apply_preset=False
-# The second argument (`config`) is a DocConfig, a preset name / StandardPreset, or a path to a TOML v2 file:
-doc = open_document("existing.docx", StandardPreset.GOST_732_2017)
+doc = open_document("existing.docx")  # config=None -> "gost_732_2017" styles for new inserts, apply_preset=False
+# The second argument (`config`) is a DocConfig, a preset name string (or StandardPreset), or a path to a TOML v2 file:
+doc = open_document("existing.docx", "gost_732_2017")
 ```
 
 ### Mode B: Full Standardization (`apply_preset=True` or `convert_to_preset`)
-Converts an arbitrary unstyled/messy document into **GOST 7.32-2017** (`StandardPreset.GOST_732_2017`, default) or **VKR Dik 2018** (`StandardPreset.VKR_DIK_2018`, only when requested) while keeping all text, tables, formulas, images, footnotes, and landscape page geometry intact.
+Converts an arbitrary unstyled/messy document into the chosen preset (**`"gost_732_2017"`** by default, **`"vkr"`** when VKR Dik 2018 is requested, or any installed custom preset name) while keeping all text, tables, formulas, images, footnotes, and landscape page geometry intact.
 
 ```python
-doc = open_document("draft.docx", StandardPreset.GOST_732_2017, apply_preset=True, restyle_tables=True)
+doc = open_document("draft.docx", "gost_732_2017", apply_preset=True, restyle_tables=True)
 # OR convert later on an already opened document:
-report = doc.convert_to_preset(StandardPreset.GOST_732_2017, restyle_tables=True)
+report = doc.convert_to_preset("gost_732_2017", restyle_tables=True)
 print(report)  # ConversionReport(preset=..., sections_updated=..., headings_converted=..., ...)
 ```
 

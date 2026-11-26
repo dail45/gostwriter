@@ -1,6 +1,6 @@
 ---
 name: gostwriter-authoring
-description: Create properly formatted Word (.docx) documents in Python using the GostWriter (gostwriter) library, strictly following GOST 7.32-2017 by default or VKR (Dik 2018) when explicitly requested. Use whenever writing Python scripts to generate NIR reports, explanatory notes, coursework, or VKR documents.
+description: Create properly formatted Word (.docx) documents in Python using the GostWriter (gostwriter) library, automatically choosing among built-in (GOST 7.32-2017 default, VKR Dik 2018) and global user presets. Use whenever writing Python scripts to generate NIR reports, explanatory notes, coursework, or VKR documents.
 ---
 
 # Authoring Word Documents with GostWriter (`gostwriter`)
@@ -19,16 +19,22 @@ Write clean Python scripts using GostWriter (`gostwriter`) to build structured `
 - **When to use alternatives:** use raw `doc.add_*()` calls for programmatic table/list loops or positional editing (`open_document` / `insert_before` in `gostwriter-document-editing`), and standalone `.gw` files (`gostwriter build report.gw`) when a document is pure markup with no Python code.
 - Full GWML tag and inline syntax reference: **Markup (GWML)** section in [references/api_reference.md](references/api_reference.md).
 
-## Default Standard Selection (CRITICAL)
+## Preset Discovery & Standard Selection (CRITICAL)
 
-- **Always default to GOST 7.32-2017** (`StandardPreset.GOST_732_2017`) unless the user explicitly mentions **ВКР**, **диплом**, **методика Дика / Д.И. Дик**, or **VKR**.
-- `create_document()` / `open_document(path)` / `build_dotx_template(out)` with no config already mean GOST 7.32-2017, but pass the preset explicitly in scripts: `create_document(StandardPreset.GOST_732_2017)`. A `config.toml` in the working directory is **never** picked up implicitly.
+- **Never assume only two presets exist.** Before choosing `config`, inspect all installed presets (built-in + global user presets in `~/.gostwriter/presets/`) via `gostwriter-config presets --json` or `list_presets()` (see `gostwriter-preset-selector`):
+  - Match the user's request against `name`, `title`, `description`, `when_to_use`, and `aliases` (if a user preset matches a requested university/organization, prefer it over generic `"vkr"` / `"gost_732_2017"`).
+  - If the user explicitly asks for ВКР / диплом / методика Д.И. Дика and no specific user preset matches -> use `"vkr"`.
+  - Otherwise default to **GOST 7.32-2017** (`"gost_732_2017"`).
+- **Pass preset names as plain strings** (`create_document("gost_732_2017")`, `create_document("my_uni")`) — no `StandardPreset` enum needed (`StandardPreset` remains for backward compatibility only). `create_document()` / `open_document(path)` / `build_dotx_template(out)` with no config default to `"gost_732_2017"`. A `config.toml` in the working directory is **never** picked up implicitly.
+- If the user wants to define a new reusable standard preset, follow `gostwriter-preset-creator`.
 - Anything about the look of the document (margins, dash, fonts, a style, a label text, list punctuation) is **configuration**, not code: build a `DocConfig` and pass it to `create_document(cfg)`:
   ```python
-  from gostwriter import Basics, create_document, presets
+  from gostwriter import Basics, create_document, get_preset, presets
 
   # GOST Amendment (right margin 10 mm instead of 15 mm) and en-dash
   cfg = presets.gost_732_2017(Basics(dash="en"), amendment_right_10mm=True)
+  # Or by string name for any built-in or global custom preset:
+  # cfg = get_preset("my_uni", Basics(dash="en"))
   doc = create_document(cfg)
   ```
 - A TOML v2 file (`extends = "gost_732_2017"` + only your differences) is accepted wherever a config is: `create_document("config.toml")` or `cfg = load_config("config.toml")`. Details: [references/api_reference.md](references/api_reference.md) (section *Config API*).
@@ -61,9 +67,9 @@ doc.write('<p style=quote>Абзац в своём стиле.</p>')
 
 ```python
 from pathlib import Path
-from gostwriter import StandardPreset, create_document, omml_frac, omml_run
+from gostwriter import create_document, omml_frac, omml_run
 
-doc = create_document(StandardPreset.GOST_732_2017)
+doc = create_document("gost_732_2017")
 doc.add_toc()
 
 formula_xml = omml_run("K = ") + omml_frac(omml_run("A"), omml_run("B"))
