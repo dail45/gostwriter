@@ -7,7 +7,7 @@ description: Safely open existing .docx or .dotx Word documents in Python using 
 
 Use `open_document` and the positional editing API whenever modifying an existing `.docx` or filling a `.dotx` template. Never load with raw `docx.Document()` to append GOST blocks directly—that risks overwriting `word/numbering.xml` IDs or `word/footnotes.xml`.
 
-Before picking a target preset, check available presets via `gostwriter-config presets --json` or `list_presets()` (see `gostwriter-preset-selector`), and pass the preset name as a plain string (e.g. `"gost_732_2017"`, `"vkr"`, or a global user preset name from `~/.gostwriter/presets/`).
+Before picking a target preset, check available presets via `gostwriter-config presets --json` or `list_presets()` (see `gostwriter-preset-selector`), and pass the preset name as a plain string (e.g. `"gost_732_2017"`, `"vkr"`, or a global user preset name from `~/.gostwriter/presets/`). If the selected preset defines `instructions` or `templates` (e.g. `templates["title_page"]`), follow them strictly (explicit user request > preset `instructions` > general defaults).
 
 ## Two Safe Opening Modes
 

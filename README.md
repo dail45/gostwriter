@@ -408,7 +408,7 @@ dump_toml(cfg, "my.toml", diff_only=True)        # ... и сохранить о�
 
 ### CLI и глобальные пользовательские пресеты (`gostwriter-config`)
 
-Пользовательский пресет — это `.py`-файл с шапкой `PRESET` (`name`, `title`, `description`, `when_to_use`, опционально `aliases`, `base`, `options`) и функцией `build(basics=None, **options) -> DocConfig`. После установки командой `gostwriter-config preset add ...` пресет сохраняется в `~/.gostwriter/presets/` (`GOSTWRITER_PRESETS_DIR`) и сразу доступен по строковому имени везде (`create_document("my_uni")`, `extends = "my_uni"` в TOML / `.gw`), без правки `StandardPreset`.
+Пользовательский пресет — это `.py`-файл с шапкой `PRESET` (`name`, `title`, `description`, `when_to_use`, опционально `aliases`, `base`, `options`, `instructions`, `inherit_instructions`, `templates`) и функцией `build(basics=None, **options) -> DocConfig`. Кастомный пресет может наследовать как встроенный (`"gost_732_2017"`, `"vkr"`), так и другой пользовательский пресет (включая опциональное наследование `instructions`), а в `templates` можно передать полушаблон титульного листа или блока для адаптации AI-ассистентом. После установки командой `gostwriter-config preset add ...` пресет сохраняется в `~/.gostwriter/presets/` (`GOSTWRITER_PRESETS_DIR`) и сразу доступен по строковому имени везде (`create_document("my_uni")`, `extends = "my_uni"` в TOML / `.gw`), без правки `StandardPreset`.
 
 ```bash
 # Список всех доступных пресетов (встроенные + пользовательские) с метаданными

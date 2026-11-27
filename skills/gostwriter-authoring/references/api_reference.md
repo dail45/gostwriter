@@ -54,7 +54,7 @@ cfg = load_config("config.toml")                     # TOML v2 (see below); also
 text = dump_toml(cfg, "out.toml", diff_only=False)   # full dump, or only differences from the preset
 ```
 
-Global custom preset `.py` files in `~/.gostwriter/presets/` (`GOSTWRITER_PRESETS_DIR`) declare a `PRESET = {"name": ..., "title": ..., "description": ..., "when_to_use": ..., "aliases": [...], "base": ..., "options": {...}}` header and `def build(basics=None, **opts) -> DocConfig`, and are managed via `gostwriter-config presets` / `gostwriter-config preset init|validate|add|show|remove` (also `install_preset_file`, `validate_preset_file`, `remove_preset_file`, `scaffold_preset_file` in `gostwriter.config`).
+Global custom preset `.py` files in `~/.gostwriter/presets/` (`GOSTWRITER_PRESETS_DIR`) declare a `PRESET = {"name": ..., "title": ..., "description": ..., "when_to_use": ..., "aliases": [...], "base": ..., "options": {...}, "instructions": [...], "inherit_instructions": False, "templates": {"title_page": "..."}}` header and `def build(basics=None, **opts) -> DocConfig`, and are managed via `gostwriter-config presets` / `gostwriter-config preset init|validate|add|show|remove` (also `install_preset_file`, `validate_preset_file`, `remove_preset_file`, `scaffold_preset_file` in `gostwriter.config`). Custom presets can also inherit formatting and instructions from other custom presets via `"base"` + `get_preset("<base>", basics)` + `"inherit_instructions": True`.
 
 Other `DocConfig` members: `cfg.copy()` (deep copy), `cfg.validate()` (raises `ConfigError` with a dotted path),
 `cfg.with_basics(**changes)` (rebuilds the preset with new `Basics` and re-applies all your edits; the original is untouched),

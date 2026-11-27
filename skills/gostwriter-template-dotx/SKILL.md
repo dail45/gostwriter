@@ -9,7 +9,7 @@ Use `build_dotx_template` to produce clean empty `.dotx` Word templates containi
 
 ## Preset Discovery & Default Standard
 
-Check installed presets first with `gostwriter-config presets --json` or `list_presets()` (see `gostwriter-preset-selector`), and pass the chosen preset name as a string (`"gost_732_2017"`, `"vkr"`, or any custom preset installed in `~/.gostwriter/presets/`). Default to **`"gost_732_2017"`** when no specific standard or custom preset matches the request. `build_dotx_template(out)` with no config uses `"gost_732_2017"`. A `config.toml` in the working directory is never read implicitly: pass it explicitly.
+Check installed presets first with `gostwriter-config presets --json` or `list_presets()` (see `gostwriter-preset-selector`), and pass the chosen preset name as a string (`"gost_732_2017"`, `"vkr"`, or any custom preset installed in `~/.gostwriter/presets/`). If the selected preset defines `instructions` or `templates` (e.g. `templates["title_page"]` when filling a `.dotx` into `.docx`), follow them strictly (explicit user request > preset `instructions` > general defaults). Default to **`"gost_732_2017"`** when no specific standard or custom preset matches the request. `build_dotx_template(out)` with no config uses `"gost_732_2017"`. A `config.toml` in the working directory is never read implicitly: pass it explicitly.
 
 ## 1. Build Empty `.dotx` Templates
 
