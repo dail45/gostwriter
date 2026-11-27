@@ -31,9 +31,11 @@ Each entry exposes:
 - `when_to_use`: explicit matching criteria / trigger scenarios.
 - `aliases`: alternative string names that resolve to this preset.
 - `options`: supported keyword arguments (e.g. `amendment_right_10mm`).
+- `instructions`: list of behavioral rules for the AI agent (e.g. what blocks/sections to include or omit, custom styles to use, what user fields to ask for).
+- `templates`: dictionary of named code/markup semi-examples provided by the preset (for example `templates["title_page"]`).
 - `source`: `"builtin"`, `"user"`, or `"runtime"`.
 
-If a user says their custom preset is missing, run `gostwriter-config presets --all --json` (or `list_presets(include_broken=True)`) to inspect the `error` field of broken files.
+You can also inspect one preset in detail with `gostwriter-config preset show <name> --json` (or `get_preset_info("<name>")`). If a user says their custom preset is missing, run `gostwriter-config presets --all --json` (or `list_presets(include_broken=True)`) to inspect the `error` field of broken files.
 
 ## Step 2: Match the User's Request to the Right Preset
 
@@ -81,3 +83,10 @@ extends = "bmstu_vkr"
 ```
 
 Never invent unregistered preset names; if `get_preset()` raises `ConfigError`, verify available names via `gostwriter-config presets --json`.
+
+## Step 4: Read & Apply Preset `instructions` and `templates`
+
+Whenever the selected preset contains non-empty `instructions` or `templates`:
+1. **Follow `instructions` strictly** during authoring, editing, or template generation (e.g. omit appendices if instructed, add required summary blocks, use custom styles by their key).
+2. **Apply priority order**: explicit request from the user in the current conversation > preset `instructions` > general skill defaults.
+3. **Adapt `templates` (e.g. `templates["title_page"]`)**: if a template is provided for a title page or structural block, use it as the layout blueprint and populate its placeholders/fields with the user's real content (asking briefly if critical fields like author/topic/supervisor are missing and cannot be inferred).

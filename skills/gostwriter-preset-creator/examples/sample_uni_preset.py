@@ -17,6 +17,24 @@ PRESET = {
     "options": {
         "doc_code": "str | None — необязательный шифр документа в верхнем колонтитуле",
     },
+    "instructions": [
+        "Не создавай раздел приложений (<appendix>), если пользователь не попросил об этом явно.",
+        "В начале документа сформируй титульный лист по шаблону `title_page`, подставив тему, ФИО, группу и год.",
+    ],
+    "templates": {
+        "title_page": """
+            # Пример полушаблона титульного листа для адаптации агентом (A4, page.different_first_page=True):
+            doc.add_text("МИНИСТЕРСТВО НАУКИ И ВЫСШЕГО ОБРАЗОВАНИЯ РФ\\n{{UNIVERSITY_NAME}}",
+                         style="no_indent", align="center", first_line_cm=0.0, suppress_hyphens=True)
+            doc.add_text("{{WORK_TYPE}}\\n«{{TOPIC}}»",
+                         style="no_indent", align="center", first_line_cm=0.0, space_before_pt=72, suppress_hyphens=True)
+            doc.add_text("Выполнил: {{AUTHOR}} ({{GROUP}})\\nРуководитель: {{SUPERVISOR}}",
+                         style="no_indent", align="right", first_line_cm=0.0, space_before_pt=72, suppress_hyphens=True)
+            doc.add_text("{{CITY}} {{YEAR}}",
+                         style="no_indent", align="center", first_line_cm=0.0, space_before_pt=96, suppress_hyphens=True)
+            doc.raw_doc.add_page_break()
+        """,
+    },
 }
 
 
