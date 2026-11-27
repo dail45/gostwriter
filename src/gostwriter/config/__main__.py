@@ -58,7 +58,7 @@ def _load(spec: str) -> DocConfig:
     return get_preset(spec)
 
 
-def _format_preset_card(info: PresetInfo) -> str:
+def _format_preset_card(info: PresetInfo, *, show_templates: bool = False) -> str:
     tag = f"{info.source}, ОШИБКА" if info.error else info.source
     lines = [f"- {info.name} [{tag}] — {info.title}"]
     lines.append(f"  Описание: {info.description}")
@@ -67,10 +67,22 @@ def _format_preset_card(info: PresetInfo) -> str:
     if info.aliases:
         lines.append(f"  Алиасы: {', '.join(info.aliases)}")
     if info.base:
-        lines.append(f"  Базовый пресет: {info.base}")
+        base_note = f"{info.base} (наследует инструкции)" if info.inherit_instructions else info.base
+        lines.append(f"  Базовый пресет: {base_note}")
     if info.options:
         opts = "; ".join(f"{k}: {v}" for k, v in info.options.items())
         lines.append(f"  Опции: {opts}")
+    if info.instructions:
+        lines.append("  Инструкции для агента:")
+        for rule in info.instructions:
+            lines.append(f"    * {rule}")
+    if info.templates:
+        lines.append(f"  Шаблоны: {', '.join(info.templates)}")
+        if show_templates:
+            for tname, tbody in info.templates.items():
+                lines.append(f"  --- Шаблон [{tname}] ---")
+                for tline in tbody.splitlines():
+                    lines.append(f"    {tline}")
     if info.path is not None:
         lines.append(f"  Файл: {info.path}")
     if info.error:
@@ -167,7 +179,7 @@ def _handle_preset_action(args: argparse.Namespace) -> int:
         if args.json:
             _out(json.dumps(info.to_dict(), ensure_ascii=False, indent=2))
         else:
-            _out(_format_preset_card(info))
+            _out(_format_preset_card(info, show_templates=True))
         return 0
     if action == "remove":
         info = remove_preset_file(args.name)
