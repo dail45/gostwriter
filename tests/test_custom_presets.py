@@ -343,3 +343,188 @@ def test_cli_text_output_and_all_broken(isolated_presets_dir: Path, tmp_path: Pa
     )
     with pytest.raises(ConfigError, match="DocConfig"):
         validate_preset_file(bad_ret)
+
+
+def test_defaults_have_no_instructions_or_templates(isolated_presets_dir: Path) -> None:
+    for name in ("gost_732_2017", "vkr"):
+        info = get_preset_info(name)
+        assert info.instructions == ()
+        assert info.inherit_instructions is False
+        assert info.templates == {}
+
+
+def test_instructions_templates_and_custom_preset_inheritance(isolated_presets_dir: Path, tmp_path: Path) -> None:
+    isolated_presets_dir.mkdir(parents=True, exist_ok=True)
+
+    # Родительский пресет z_parent (имя начинается на 'z', чтобы проверить независимость от алфавита)
+    (isolated_presets_dir / "z_parent.py").write_text(
+        '''from gostwriter import Basics, DocConfig, presets
+
+PRESET = {
+    "name": "z_parent",
+    "title": "Базовый пресет кафедры",
+    "description": "Поля 25/20/30/15, титульный лист кафедры.",
+    "when_to_use": "Для отчётов кафедры.",
+    "base": "gost_732_2017",
+    "instructions": [
+        "Не пиши приложения (<appendix>): весь код размещай в тексте раздела.",
+        "Используй шаблон title_page, подставив тему и ФИО автора.",
+    ],
+    "templates": {
+        "title_page": """
+            doc.add_text("{{TOPIC}}", style="no_indent", align="center", first_line_cm=0.0)
+            doc.raw_doc.add_page_break()
+        """,
+    },
+}
+
+def build(basics: Basics | None = None) -> DocConfig:
+    cfg = presets.gost_732_2017(basics)
+    cfg.page.margins.top_mm = 25.0
+    return cfg
+''',
+        encoding="utf-8",
+    )
+
+    # Дочерний пресет a_child (идёт РАНЬШЕ z_parent по алфавиту): наследует оформление и инструкции
+    (isolated_presets_dir / "a_child.py").write_text(
+        '''from gostwriter import Basics, DocConfig, get_preset
+
+PRESET = {
+    "name": "a_child",
+    "title": "Лабораторная работа кафедры",
+    "description": "Наследует z_parent, правое поле 10 мм и без оглавления.",
+    "when_to_use": "Для лабораторных работ кафедры.",
+    "base": "z_parent",
+    "inherit_instructions": True,
+    "instructions": "Не добавляй оглавление (add_toc).",
+}
+
+def build(basics: Basics | None = None) -> DocConfig:
+    cfg = get_preset("z_parent", basics)
+    cfg.page.margins.right_mm = 10.0
+    return cfg
+''',
+        encoding="utf-8",
+    )
+
+    # Второй дочерний пресет b_override: наследует оформление z_parent, но полностью заменяет инструкции
+    (isolated_presets_dir / "b_override.py").write_text(
+        '''from gostwriter import Basics, DocConfig, get_preset
+
+PRESET = {
+    "name": "b_override",
+    "title": "Курсовая кафедры",
+    "description": "Наследует оформление z_parent, но свои правила структуры.",
+    "when_to_use": "Для курсовых работ кафедры.",
+    "base": "z_parent",
+    "inherit_instructions": False,
+    "instructions": ["Обязательно добавь Приложение А с исходным кодом."],
+}
+
+def build(basics: Basics | None = None) -> DocConfig:
+    return get_preset("z_parent", basics)
+''',
+        encoding="utf-8",
+    )
+
+    # 1. Наследование оформления + with_basics
+    child_cfg = get_preset("a_child")
+    assert child_cfg.name == "a_child"
+    assert child_cfg.page.margins.top_mm == 25.0
+    assert child_cfg.page.margins.right_mm == 10.0
+    child_arial = child_cfg.with_basics(font_body="Arial")
+    assert child_arial.page.margins.top_mm == 25.0
+    assert child_arial.page.margins.right_mm == 10.0
+    assert child_arial.styles["normal"].run.font == "Arial"
+
+    # 2. Инструкции и шаблоны
+    p_info = get_preset_info("z_parent")
+    assert len(p_info.instructions) == 2
+    assert "title_page" in p_info.templates
+    assert "{{TOPIC}}" in p_info.templates["title_page"]
+
+    c_info = get_preset_info("a_child")
+    assert c_info.inherit_instructions is True
+    assert c_info.instructions == (
+        "Не пиши приложения (<appendix>): весь код размещай в тексте раздела.",
+        "Используй шаблон title_page, подставив тему и ФИО автора.",
+        "Не добавляй оглавление (add_toc).",
+    )
+    assert c_info.templates == {}
+
+    o_info = get_preset_info("b_override")
+    assert o_info.inherit_instructions is False
+    assert o_info.instructions == ("Обязательно добавь Приложение А с исходным кодом.",)
+
+    # 3. CLI presets --json и preset show отдают instructions и templates
+    res = _run_cli(isolated_presets_dir, "presets", "--json")
+    assert res.returncode == 0, res.stderr.decode("utf-8")
+    by_name = {p["name"]: p for p in json.loads(res.stdout.decode("utf-8"))["presets"]}
+    assert by_name["a_child"]["instructions"] == list(c_info.instructions)
+    assert "title_page" in by_name["z_parent"]["templates"]
+
+    res = _run_cli(isolated_presets_dir, "preset", "show", "z_parent")
+    assert res.returncode == 0
+    show_txt = res.stdout.decode("utf-8")
+    assert "Инструкции для агента:" in show_txt
+    assert "--- Шаблон [title_page] ---" in show_txt
+
+    # 4. Валидация нового дочернего пресета через файл до установки
+    draft_child = tmp_path / "draft_child.py"
+    draft_child.write_text(
+        'from gostwriter import get_preset\n'
+        'PRESET = {"name": "c_child", "title": "C", "description": "D", "base": "a_child", '
+        '"inherit_instructions": True, "instructions": ["Правило C"]}\n'
+        'def build(basics=None): return get_preset("a_child", basics)\n',
+        encoding="utf-8",
+    )
+    c_val, _ = validate_preset_file(draft_child)
+    assert len(c_val.instructions) == 4 and c_val.instructions[-1] == "Правило C"
+
+
+def test_preset_inheritance_cycles_and_invalid_meta(isolated_presets_dir: Path, tmp_path: Path) -> None:
+    isolated_presets_dir.mkdir(parents=True, exist_ok=True)
+    # Цикл наследования инструкций
+    (isolated_presets_dir / "cyc_a.py").write_text(
+        'from gostwriter import presets\n'
+        'PRESET = {"name": "cyc_a", "title": "A", "description": "A", "base": "cyc_b", "inherit_instructions": True}\n'
+        'def build(basics=None): return presets.gost_732_2017(basics)\n',
+        encoding="utf-8",
+    )
+    (isolated_presets_dir / "cyc_b.py").write_text(
+        'from gostwriter import presets\n'
+        'PRESET = {"name": "cyc_b", "title": "B", "description": "B", "base": "cyc_a", "inherit_instructions": True}\n'
+        'def build(basics=None): return presets.gost_732_2017(basics)\n',
+        encoding="utf-8",
+    )
+    # Цикл вызова build()
+    (isolated_presets_dir / "build_a.py").write_text(
+        'from gostwriter import get_preset\n'
+        'PRESET = {"name": "build_a", "title": "BA", "description": "BA"}\n'
+        'def build(basics=None): return get_preset("build_b", basics)\n',
+        encoding="utf-8",
+    )
+    (isolated_presets_dir / "build_b.py").write_text(
+        'from gostwriter import get_preset\n'
+        'PRESET = {"name": "build_b", "title": "BB", "description": "BB"}\n'
+        'def build(basics=None): return get_preset("build_a", basics)\n',
+        encoding="utf-8",
+    )
+
+    broken = {i.name: i for i in list_presets(include_broken=True) if i.error}
+    assert "цикл наследования инструкций" in broken["cyc_a"].error
+    assert "цикл наследования инструкций" in broken["cyc_b"].error
+
+    with pytest.raises(ConfigError, match="цикл вызова пресетов"):
+        get_preset("build_a")
+
+    bad_tmpl = tmp_path / "bad_tmpl.py"
+    bad_tmpl.write_text(
+        'from gostwriter import presets\n'
+        'PRESET = {"name": "bad_tmpl", "title": "T", "description": "D", "templates": {"title_page": 123}}\n'
+        'def build(basics=None): return presets.gost_732_2017(basics)\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match=r"PRESET\.templates\.title_page"):
+        validate_preset_file(bad_tmpl)
