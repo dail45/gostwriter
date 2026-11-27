@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import contextvars
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +60,9 @@ _REGISTRY: dict[str, PresetBuilder] = dict(_BUILTIN_BUILDERS)
 _RUNTIME_INFO: dict[str, PresetInfo] = {}
 
 _USER_CACHE: tuple[Path, tuple[tuple[str, int, int], ...], list[LoadedPreset]] | None = None
+_ACTIVE_BUILD_STACK: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "_ACTIVE_PRESET_BUILD_STACK", default=()
+)
 
 
 def refresh_presets() -> None:
@@ -72,7 +77,7 @@ def _get_user_entries() -> list[LoadedPreset]:
     sig = dir_signature(directory)
     if _USER_CACHE is not None and _USER_CACHE[0] == directory and _USER_CACHE[1] == sig:
         return _USER_CACHE[2]
-    entries = scan_user_presets(directory, _BUILTIN_RESERVED_KEYS)
+    entries = scan_user_presets(directory, _BUILTIN_RESERVED_KEYS, _BUILTIN_INFO)
     _USER_CACHE = (directory, sig, entries)
     return entries
 
@@ -117,7 +122,15 @@ def register_preset(
         meta = dict(info) if isinstance(info, Mapping) else info
         if isinstance(meta, dict) and "name" not in meta:
             meta["name"] = key
-        _RUNTIME_INFO[key] = parse_preset_info(meta, source="runtime")
+        parsed = parse_preset_info(meta, source="runtime")
+        if parsed.inherit_instructions:
+            if not parsed.base:
+                raise ConfigError("inherit_instructions=True требует указания base", "PRESET.inherit_instructions")
+            if parsed.base == key:
+                raise ConfigError(f"цикл наследования инструкций: {key} -> {key}", "PRESET.base")
+            base_rules = get_preset_info(parsed.base).instructions
+            parsed = replace(parsed, instructions=tuple(dict.fromkeys([*base_rules, *parsed.instructions])))
+        _RUNTIME_INFO[key] = parsed
     elif key not in _BUILTIN_INFO:
         _RUNTIME_INFO[key] = PresetInfo(
             name=key,
@@ -206,7 +219,15 @@ def get_preset(name: "str | StandardPreset", basics: Basics | None = None, **opt
     info, builder = _resolve_entry(name)
     if info.error is not None or builder is None:
         raise ConfigError(f"не удалось загрузить пресет {name!r} ({info.path}): {info.error}", "preset")
-    cfg = builder(basics, **opts)
+    stack = _ACTIVE_BUILD_STACK.get()
+    if info.name in stack:
+        cycle = " -> ".join([*stack, info.name])
+        raise ConfigError(f"обнаружен цикл вызова пресетов: {cycle}", "preset")
+    token = _ACTIVE_BUILD_STACK.set((*stack, info.name))
+    try:
+        cfg = builder(basics, **opts)
+    finally:
+        _ACTIVE_BUILD_STACK.reset(token)
     if not isinstance(cfg, DocConfig):
         raise ConfigError(f"билдер пресета {info.name!r} должен возвращать DocConfig, получено {type(cfg).__name__}", "preset")
     cfg.name = info.name
@@ -221,6 +242,7 @@ def validate_preset_file(file_path: str | Path, *, allow_replace: bool = False) 
         file_path,
         builtin_keys=_BUILTIN_RESERVED_KEYS,
         existing_user_entries=_get_user_entries(),
+        builtin_info=_BUILTIN_INFO,
         allow_replace=allow_replace,
     )
 
@@ -231,6 +253,7 @@ def install_preset_file(file_path: str | Path, *, force: bool = False) -> tuple[
         file_path,
         builtin_keys=_BUILTIN_RESERVED_KEYS,
         existing_user_entries=_get_user_entries(),
+        builtin_info=_BUILTIN_INFO,
         force=force,
     )
     refresh_presets()

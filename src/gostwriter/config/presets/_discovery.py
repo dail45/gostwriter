@@ -7,8 +7,9 @@ import os
 import re
 import shutil
 import sys
+import textwrap
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -19,7 +20,20 @@ from . import _common as common
 
 ENV_USER_PRESETS_DIR = "GOSTWRITER_PRESETS_DIR"
 _VALID_PRESET_NAME = re.compile(r"^[a-z0-9][a-z0-9_]*$")
-_PRESET_KEYS = frozenset({"name", "title", "description", "when_to_use", "aliases", "base", "options"})
+_PRESET_KEYS = frozenset(
+    {
+        "name",
+        "title",
+        "description",
+        "when_to_use",
+        "aliases",
+        "base",
+        "options",
+        "instructions",
+        "inherit_instructions",
+        "templates",
+    }
+)
 
 PresetSource = Literal["builtin", "user", "runtime"]
 PresetBuilder = Callable[..., DocConfig]
@@ -36,6 +50,9 @@ class PresetInfo:
     aliases: tuple[str, ...] = ()
     base: str | None = None
     options: dict[str, str] = field(default_factory=dict)
+    instructions: tuple[str, ...] = ()
+    inherit_instructions: bool = False
+    templates: dict[str, str] = field(default_factory=dict)
     source: PresetSource = "user"
     path: Path | None = None
     error: str | None = None
@@ -50,6 +67,9 @@ class PresetInfo:
             "aliases": list(self.aliases),
             "base": self.base,
             "options": dict(self.options),
+            "instructions": list(self.instructions),
+            "inherit_instructions": self.inherit_instructions,
+            "templates": dict(self.templates),
             "source": self.source,
             "path": str(self.path) if self.path is not None else None,
             "error": self.error,
@@ -128,6 +148,45 @@ def _parse_options_meta(raw: Any, path: str) -> dict[str, str]:
     return out
 
 
+def _parse_instructions(raw: Any, path: str) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, str):
+        text = textwrap.dedent(raw).strip()
+        return (text,) if text else ()
+    if isinstance(raw, bytes) or not isinstance(raw, Sequence):
+        raise ConfigError("ожидалась строка или список строк с инструкциями для агента", path)
+    out: list[str] = []
+    for idx, item in enumerate(raw):
+        if not isinstance(item, str):
+            raise ConfigError("инструкция должна быть строкой", join_path(path, idx))
+        text = textwrap.dedent(item).strip()
+        if text:
+            out.append(text)
+    return tuple(out)
+
+
+def _parse_templates(raw: Any, path: str) -> dict[str, str]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ConfigError("ожидался словарь {имя_шаблона: текст_или_код_шаблона}", path)
+    out: dict[str, str] = {}
+    for key, val in raw.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ConfigError("ключ шаблона должен быть непустой строкой", path)
+        if not isinstance(val, str) or not val.strip():
+            raise ConfigError("содержимое шаблона должно быть непустой строкой", join_path(path, key))
+        out[key.strip()] = textwrap.dedent(val).strip("\r\n")
+    return out
+
+
+def _parse_bool(raw: Any, path: str) -> bool:
+    if not isinstance(raw, bool):
+        raise ConfigError("ожидалось булево значение (True/False)", path)
+    return raw
+
+
 def parse_preset_info(
     raw: PresetInfo | Mapping[str, Any],
     *,
@@ -145,6 +204,9 @@ def parse_preset_info(
         aliases = _parse_aliases(raw.aliases, name, join_path(prefix, "aliases"))
         base = norm_preset_name(raw.base) if isinstance(raw.base, str) and raw.base.strip() else None
         options = _parse_options_meta(raw.options, join_path(prefix, "options"))
+        instructions = _parse_instructions(raw.instructions, join_path(prefix, "instructions"))
+        inherit_instructions = _parse_bool(raw.inherit_instructions, join_path(prefix, "inherit_instructions"))
+        templates = _parse_templates(raw.templates, join_path(prefix, "templates"))
         return PresetInfo(
             name=name,
             title=title,
@@ -153,6 +215,9 @@ def parse_preset_info(
             aliases=aliases,
             base=base,
             options=options,
+            instructions=instructions,
+            inherit_instructions=inherit_instructions,
+            templates=templates,
             source=source,
             path=path if path is not None else raw.path,
             error=raw.error,
@@ -185,6 +250,9 @@ def parse_preset_info(
         raise ConfigError("ожидалась строка или None", join_path(prefix, "base"))
     base = norm_preset_name(raw_base) if isinstance(raw_base, str) and raw_base.strip() else None
 
+    raw_inherit = raw.get("inherit_instructions", False)
+    inherit_instructions = _parse_bool(raw_inherit, join_path(prefix, "inherit_instructions"))
+
     return PresetInfo(
         name=name,
         title=title,
@@ -193,6 +261,9 @@ def parse_preset_info(
         aliases=_parse_aliases(raw.get("aliases"), name, join_path(prefix, "aliases")),
         base=base,
         options=_parse_options_meta(raw.get("options"), join_path(prefix, "options")),
+        instructions=_parse_instructions(raw.get("instructions"), join_path(prefix, "instructions")),
+        inherit_instructions=inherit_instructions,
+        templates=_parse_templates(raw.get("templates"), join_path(prefix, "templates")),
         source=source,
         path=path,
     )
@@ -248,9 +319,57 @@ def _broken_entry(file_path: Path, exc: Exception) -> LoadedPreset:
     )
 
 
+def _build_info_index(
+    user_entries: list[LoadedPreset],
+    builtin_info: Mapping[str, PresetInfo] | None,
+) -> dict[str, PresetInfo]:
+    by_key: dict[str, PresetInfo] = {}
+    for canon, binfo in (builtin_info or {}).items():
+        by_key[canon] = binfo
+        for alias in binfo.aliases:
+            by_key[alias] = binfo
+    for entry in user_entries:
+        if entry.info.error is not None:
+            continue
+        by_key[entry.info.name] = entry.info
+        for alias in entry.info.aliases:
+            by_key[alias] = entry.info
+    return by_key
+
+
+def resolve_inherited_instructions(
+    info: PresetInfo,
+    by_key: Mapping[str, PresetInfo],
+    *,
+    visiting: tuple[str, ...] = (),
+) -> tuple[str, ...]:
+    """Собрать инструкции пресета с учётом ``inherit_instructions`` и защитой от циклов."""
+    if not info.inherit_instructions:
+        return info.instructions
+    if not info.base:
+        raise ConfigError(
+            "inherit_instructions=True требует указания базового пресета в поле 'base'",
+            "PRESET.inherit_instructions",
+        )
+    if info.base in visiting:
+        raise ConfigError(
+            f"цикл наследования инструкций: {' -> '.join([*visiting, info.base])}",
+            "PRESET.base",
+        )
+    parent = by_key.get(info.base)
+    if parent is None:
+        raise ConfigError(
+            f"базовый пресет {info.base!r} не найден для inherit_instructions=True",
+            "PRESET.base",
+        )
+    parent_rules = resolve_inherited_instructions(parent, by_key, visiting=(*visiting, info.name))
+    return tuple(dict.fromkeys([*parent_rules, *info.instructions]))
+
+
 def scan_user_presets(
     directory: Path,
     reserved_keys: set[str],
+    builtin_info: Mapping[str, PresetInfo] | None = None,
 ) -> list[LoadedPreset]:
     """Прочитать все ``*.py`` в ``directory`` (кроме ``_*.py``), изолируя ошибки по каждому файлу."""
     if not directory.is_dir():
@@ -284,6 +403,24 @@ def scan_user_presets(
         except Exception as exc:
             entries.append(_broken_entry(file_path, exc))
 
+    # Вторая фаза: разрешение inherit_instructions после загрузки всех файлов (не зависит от алфавитного порядка).
+    if any(e.info.error is None and e.info.inherit_instructions for e in entries):
+        by_key = _build_info_index(entries, builtin_info)
+        resolved_entries: list[LoadedPreset] = []
+        for entry in entries:
+            if entry.info.error is not None or not entry.info.inherit_instructions:
+                resolved_entries.append(entry)
+                continue
+            try:
+                merged_rules = resolve_inherited_instructions(entry.info, by_key, visiting=(entry.info.name,))
+                resolved_entries.append(
+                    LoadedPreset(info=replace(entry.info, instructions=merged_rules), builder=entry.builder)
+                )
+            except Exception as exc:
+                assert entry.info.path is not None
+                resolved_entries.append(_broken_entry(entry.info.path, exc))
+        return resolved_entries
+
     return entries
 
 
@@ -304,6 +441,7 @@ def validate_preset_file(
     *,
     builtin_keys: set[str],
     existing_user_entries: list[LoadedPreset],
+    builtin_info: Mapping[str, PresetInfo] | None = None,
     allow_replace: bool = False,
 ) -> tuple[PresetInfo, list[str]]:
     """Проверить файл пользовательского пресета перед установкой: метаданные, конфликты и smoke-сборку."""
@@ -356,6 +494,13 @@ def validate_preset_file(
                 "PRESET.aliases",
             )
 
+    if info.inherit_instructions:
+        temp_entries = [e for e in existing_user_entries if e.info.name != info.name]
+        temp_entries.append(LoadedPreset(info=info, builder=builder))
+        by_key = _build_info_index(temp_entries, builtin_info)
+        merged_rules = resolve_inherited_instructions(info, by_key, visiting=(info.name,))
+        info = replace(info, instructions=merged_rules)
+
     # Smoke-тест: сборка по умолчанию
     try:
         cfg_default = builder(None)
@@ -401,6 +546,7 @@ def install_preset_file(
     *,
     builtin_keys: set[str],
     existing_user_entries: list[LoadedPreset],
+    builtin_info: Mapping[str, PresetInfo] | None = None,
     force: bool = False,
 ) -> tuple[PresetInfo, list[str]]:
     """Проверить и установить файл пресета в ``user_presets_dir()``."""
@@ -408,6 +554,7 @@ def install_preset_file(
         file_path,
         builtin_keys=builtin_keys,
         existing_user_entries=existing_user_entries,
+        builtin_info=builtin_info,
         allow_replace=force,
     )
     dest_dir = user_presets_dir()
@@ -416,20 +563,7 @@ def install_preset_file(
     src = Path(file_path)
     if src.resolve() != target.resolve():
         shutil.copy2(src, target)
-    return (
-        PresetInfo(
-            name=info.name,
-            title=info.title,
-            description=info.description,
-            when_to_use=info.when_to_use,
-            aliases=info.aliases,
-            base=info.base,
-            options=info.options,
-            source="user",
-            path=target,
-        ),
-        warnings,
-    )
+    return replace(info, source="user", path=target), warnings
 
 
 def scaffold_preset_file(
@@ -474,6 +608,15 @@ PRESET = {{
     "aliases": [],
     "base": "{base_canon}",
     "options": {{}},
+    # Опционально — правила поведения для AI-агента и шаблоны блоков (например, титульник):
+    # "inherit_instructions": False,
+    # "instructions": [
+    #     "Не добавляй приложения (<appendix>), если пользователь не попросил явно.",
+    #     "Используй шаблон title_page, заполнив реквизиты из запроса пользователя.",
+    # ],
+    # "templates": {{
+    #     "title_page": "...",
+    # }},
 }}
 
 
